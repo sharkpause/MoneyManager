@@ -3,8 +3,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/layout_breakpoints.dart';
 
-/// Adaptive navigation shell switching between [NavigationBar] (< 600px)
-/// and [NavigationRail] (>= 600px) based on available window width.
 class AdaptiveShell extends StatelessWidget {
   const AdaptiveShell({
     super.key,
@@ -13,7 +11,8 @@ class AdaptiveShell extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
-  static const _destinations = <({String label, IconData icon, IconData selectedIcon})>[
+  static const destinations =
+      <({String label, IconData icon, IconData selectedIcon})>[
     (
       label: 'Overview',
       icon: Icons.account_balance_wallet_outlined,
@@ -31,59 +30,65 @@ class AdaptiveShell extends StatelessWidget {
     ),
   ];
 
-  void _onDestinationSelected(int index) {
+  void handleDestinationSelected(int index) {
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isExpanded = constraints.maxWidth >= LayoutBreakpoints.expandedWidth;
+  Widget buildAdaptiveLayout(BuildContext context, BoxConstraints constraints) {
+    final isExpanded = constraints.maxWidth >= LayoutBreakpoints.expandedWidth;
+    if (isExpanded) {
+      return buildExpandedScaffold();
+    }
+    return buildCompactScaffold();
+  }
 
-        if (isExpanded) {
-          return Scaffold(
-            body: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: _onDestinationSelected,
-                  labelType: NavigationRailLabelType.all,
-                  destinations: [
-                    for (final dest in _destinations)
-                      NavigationRailDestination(
-                        icon: Icon(dest.icon),
-                        selectedIcon: Icon(dest.selectedIcon),
-                        label: Text(dest.label),
-                      ),
-                  ],
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: navigationShell),
-              ],
-            ),
-          );
-        }
-
-        return Scaffold(
-          body: navigationShell,
-          bottomNavigationBar: NavigationBar(
+  Widget buildExpandedScaffold() {
+    return Scaffold(
+      body: Row(
+        children: [
+          NavigationRail(
             selectedIndex: navigationShell.currentIndex,
-            onDestinationSelected: _onDestinationSelected,
+            onDestinationSelected: handleDestinationSelected,
+            labelType: NavigationRailLabelType.all,
             destinations: [
-              for (final dest in _destinations)
-                NavigationDestination(
-                  icon: Icon(dest.icon),
-                  selectedIcon: Icon(dest.selectedIcon),
-                  label: dest.label,
+              for (final destination in destinations)
+                NavigationRailDestination(
+                  icon: Icon(destination.icon),
+                  selectedIcon: Icon(destination.selectedIcon),
+                  label: Text(destination.label),
                 ),
             ],
           ),
-        );
-      },
+          const VerticalDivider(width: 1),
+          Expanded(child: navigationShell),
+        ],
+      ),
     );
+  }
+
+  Widget buildCompactScaffold() {
+    return Scaffold(
+      body: navigationShell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: handleDestinationSelected,
+        destinations: [
+          for (final destination in destinations)
+            NavigationDestination(
+              icon: Icon(destination.icon),
+              selectedIcon: Icon(destination.selectedIcon),
+              label: destination.label,
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: buildAdaptiveLayout);
   }
 }

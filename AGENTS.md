@@ -43,3 +43,10 @@ lib/
 - **View rules**: Zero math/DB calls in Views; share one `ViewModel` and switch layouts via `LayoutBuilder` width, never `Platform.is*`.
 - **DB & Sync**: Derive balances/reports from `events` (no cached balance columns); merge `.db` transactionally in FK order (`categories → assets → obligations → events → journal_entries`) via `updated_at` + `deleted_at`, excluding `local_sync_meta`.
 - **iOS SideStore safety**: Never add paid Apple entitlements (iCloud, Push, App Groups, custom Keychain groups) or hardcoded Bundle-ID checks; SideStore re-signs the `.ipa` with a personal Apple ID and rewrites the Bundle ID/Team ID.
+
+# Coding Conventions
+- Always use descriptive variable names even when that variables is used only a couple times. Example: "database" not "db", "for(final row in rows)" not "for (final r in rows)",
+- Do not prefix identifiers with an underscore when already in a scoped structure, it makes the code ugly.
+- For abbreviations in camelCase always spell all uppercased, for example: "ID" not "Id" .
+- Don't add comments describing what a codeblock does, describe why it's there but only for non-obvious code.
+- Don't embed long logic into a widget's callback, for example if a button's onTap requires more than one operation it should be changed to call a function instead

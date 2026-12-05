@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-/// Material 3 theme definitions for Money Manager.
 abstract final class AppTheme {
   static ThemeData light() {
     return ThemeData(
