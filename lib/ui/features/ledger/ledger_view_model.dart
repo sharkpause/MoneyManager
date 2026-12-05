@@ -1,0 +1,353 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' hide Category;
+import 'package:uuid/uuid.dart';
+
+import '../../../core/result/result.dart';
+import '../../../domain/entities/asset.dart';
+import '../../../domain/entities/category.dart';
+import '../../../domain/entities/financial_event.dart';
+import '../../../domain/entities/journal_entry.dart';
+import '../../../domain/entities/ledger_data.dart';
+import '../../../domain/entities/obligation.dart';
+import '../../../domain/reports/open_obligations_report.dart';
+import '../../../domain/reports/period_resolver.dart';
+import '../../../domain/reports/snapshot_projector.dart';
+import '../../../domain/repositories/ledger_repository.dart';
+
+enum LedgerSection {
+  events,
+  assets,
+  obligations,
+  categories,
+}
+
+class LedgerViewModel extends ChangeNotifier {
+  LedgerViewModel({
+    required this.ledgerRepository,
+    Uuid? uuidGenerator,
+    int Function()? clockMilliseconds,
+  })  : uuidGenerator = uuidGenerator ?? const Uuid(),
+        clockMilliseconds = clockMilliseconds ?? defaultClockMilliseconds {
+    subscription = ledgerRepository.watchLedgerData().listen(
+          applyLedgerData,
+          onError: handleLedgerError,
+        );
+  }
+
+  static int defaultClockMilliseconds() => DateTime.now().millisecondsSinceEpoch;
+
+  final LedgerRepository ledgerRepository;
+  final Uuid uuidGenerator;
+  final int Function() clockMilliseconds;
+  StreamSubscription<LedgerData>? subscription;
+
+  bool isLoading = true;
+  String? errorMessage;
+  LedgerSection activeSection = LedgerSection.events;
+  String searchQuery = '';
+  EventType? filterEventType;
+  String? selectedEventID;
+
+  LedgerData ledger = LedgerData.empty();
+  PointInTimeSnapshot snapshot = SnapshotProjector.project(LedgerData.empty());
+  OpenObligationsReport obligationsReport =
+      OpenObligationsReportBuilder.build(LedgerData.empty());
+  List<FinancialEvent> filteredEvents = const [];
+  List<({Category category, int depth})> flattenedCategoryTree = const [];
+
+  FinancialEvent? get selectedEvent =>
+      selectedEventID == null ? null : ledger.eventsByID[selectedEventID!];
+
+  void handleLedgerError(Object error) {
+    isLoading = false;
+    errorMessage = error.toString();
+    notifyListeners();
+  }
+
+  void applyLedgerData(LedgerData updatedLedger) {
+    ledger = updatedLedger;
+    snapshot = SnapshotProjector.project(updatedLedger);
+    obligationsReport = OpenObligationsReportBuilder.build(
+      updatedLedger,
+      includeClosed: true,
+    );
+    flattenedCategoryTree = buildFlattenedCategories(updatedLedger.categories);
+    if (selectedEventID != null &&
+        !updatedLedger.eventsByID.containsKey(selectedEventID)) {
+      selectedEventID = null;
+    }
+    rebuildFilteredEvents();
+    isLoading = false;
+    errorMessage = null;
+    notifyListeners();
+  }
+
+  void selectSection(LedgerSection section) {
+    if (activeSection == section) return;
+    activeSection = section;
+    notifyListeners();
+  }
+
+  void updateSearchQuery(String query) {
+    if (searchQuery == query) return;
+    searchQuery = query;
+    rebuildFilteredEvents();
+    notifyListeners();
+  }
+
+  void selectEventTypeFilter(EventType? eventType) {
+    if (filterEventType == eventType) return;
+    filterEventType = eventType;
+    rebuildFilteredEvents();
+    notifyListeners();
+  }
+
+  void selectEvent(String? eventID) {
+    if (selectedEventID == eventID) return;
+    selectedEventID = eventID;
+    notifyListeners();
+  }
+
+  void rebuildFilteredEvents() {
+    final normalizedQuery = searchQuery.trim().toLowerCase();
+    final matchingEvents = ledger.events.where((event) {
+      if (filterEventType != null && event.type != filterEventType) {
+        return false;
+      }
+      if (normalizedQuery.isEmpty) {
+        return true;
+      }
+      final titleText = (event.title ?? '').toLowerCase();
+      final typeText = event.type.databaseValue.toLowerCase();
+      final categoryText = categoryPathLabel(event.categoryID).toLowerCase();
+      final fromAssetText = assetName(event.fromAssetID).toLowerCase();
+      final toAssetText = assetName(event.toAssetID).toLowerCase();
+      return titleText.contains(normalizedQuery) ||
+          typeText.contains(normalizedQuery) ||
+          categoryText.contains(normalizedQuery) ||
+          fromAssetText.contains(normalizedQuery) ||
+          toAssetText.contains(normalizedQuery);
+    }).toList();
+
+    matchingEvents.sort((firstEvent, secondEvent) {
+      final byTime = secondEvent.occurredAt.compareTo(firstEvent.occurredAt);
+      return byTime != 0
+          ? byTime
+          : secondEvent.createdAt.compareTo(firstEvent.createdAt);
+    });
+    filteredEvents = List.unmodifiable(matchingEvents);
+  }
+
+  List<JournalEntry> entriesForEvent(String eventID) {
+    return ledger.journalEntries
+        .where((entry) => entry.eventID == eventID)
+        .toList(growable: false);
+  }
+
+  List<JournalEntry> entriesForAsset(String assetID) {
+    return ledger.journalEntries
+        .where((entry) => entry.assetID == assetID)
+        .toList(growable: false);
+  }
+
+  List<JournalEntry> entriesForObligation(String obligationID) {
+    return ledger.journalEntries
+        .where((entry) => entry.obligationID == obligationID)
+        .toList(growable: false);
+  }
+
+  String categoryPathLabel(String? categoryID) {
+    if (categoryID == null) return 'Uncategorized';
+    final segments = <String>[];
+    final visitedIDs = <String>{};
+    var cursor = ledger.categoriesByID[categoryID];
+    while (cursor != null && visitedIDs.add(cursor.id)) {
+      segments.add(cursor.name);
+      final parentID = cursor.parentID;
+      cursor = parentID == null ? null : ledger.categoriesByID[parentID];
+    }
+    if (segments.isEmpty) return 'Unknown category';
+    return segments.reversed.join(' → ');
+  }
+
+  String assetName(String? assetID) {
+    if (assetID == null) return '';
+    return ledger.assetsByID[assetID]?.name ?? 'Unknown asset';
+  }
+
+  String obligationName(String? obligationID) {
+    if (obligationID == null) return '';
+    return ledger.obligationsByID[obligationID]?.name ?? 'Unknown obligation';
+  }
+
+  int remainingRefundableRp(
+    String targetEventID, {
+    String? excludingEventID,
+  }) {
+    final targetEvent = ledger.eventsByID[targetEventID];
+    if (targetEvent == null) return 0;
+    if (excludingEventID == null) {
+      final refundedByTarget =
+          PeriodResolver.refundedAmountByTargetEventID(ledger);
+      final refundedRp = refundedByTarget[targetEventID] ?? 0;
+      return (targetEvent.amountRp - refundedRp).clamp(0, targetEvent.amountRp);
+    }
+
+    var otherRefundsTotalRp = 0;
+    for (final existingEvent in ledger.events) {
+      if (existingEvent.type == EventType.refund &&
+          existingEvent.relatedEventID == targetEventID &&
+          existingEvent.id != excludingEventID) {
+        otherRefundsTotalRp += existingEvent.amountRp;
+      }
+    }
+    return (targetEvent.amountRp - otherRefundsTotalRp)
+        .clamp(0, targetEvent.amountRp);
+  }
+
+  String generateID() => uuidGenerator.v4();
+
+  Future<Result<FinancialEvent>> saveEvent(
+    FinancialEvent event, {
+    String? initialJournalContent,
+  }) async {
+    final saveResult = await ledgerRepository.saveEvent(event);
+    if (saveResult is Ok<FinancialEvent> &&
+        initialJournalContent != null &&
+        initialJournalContent.trim().isNotEmpty) {
+      final now = clockMilliseconds();
+      await ledgerRepository.saveJournalEntry(
+        JournalEntry(
+          id: uuidGenerator.v4(),
+          content: initialJournalContent.trim(),
+          occurredAt: event.occurredAt,
+          eventID: saveResult.value.id,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+    if (saveResult is Ok<FinancialEvent>) {
+      selectedEventID = saveResult.value.id;
+      notifyListeners();
+    }
+    return saveResult;
+  }
+
+  Future<Result<void>> deleteEvent(String eventID) async {
+    final result = await ledgerRepository.softDeleteEvent(
+      eventID,
+      deletedAtMilliseconds: clockMilliseconds(),
+    );
+    if (result is Ok<void> && selectedEventID == eventID) {
+      selectedEventID = null;
+      notifyListeners();
+    }
+    return result;
+  }
+
+  Future<Result<Asset>> saveAsset(Asset asset) {
+    return ledgerRepository.saveAsset(asset);
+  }
+
+  Future<Result<Asset>> toggleArchiveAsset(Asset asset) {
+    return ledgerRepository.saveAsset(
+      asset.copyWith(
+        isArchived: !asset.isArchived,
+        updatedAt: clockMilliseconds(),
+      ),
+    );
+  }
+
+  Future<Result<Obligation>> saveObligation(Obligation obligation) {
+    return ledgerRepository.saveObligation(obligation);
+  }
+
+  Future<Result<Obligation>> toggleCloseObligation(Obligation obligation) {
+    return ledgerRepository.saveObligation(
+      obligation.copyWith(
+        isClosed: !obligation.isClosed,
+        updatedAt: clockMilliseconds(),
+      ),
+    );
+  }
+
+  Future<Result<Category>> saveCategory(Category category) {
+    return ledgerRepository.saveCategory(category);
+  }
+
+  Future<Result<Category>> toggleArchiveCategory(Category category) {
+    return ledgerRepository.saveCategory(
+      category.copyWith(
+        isArchived: !category.isArchived,
+        updatedAt: clockMilliseconds(),
+      ),
+    );
+  }
+
+  Future<Result<JournalEntry>> addJournalEntry({
+    required String content,
+    String? eventID,
+    String? assetID,
+    String? obligationID,
+  }) {
+    final now = clockMilliseconds();
+    return ledgerRepository.saveJournalEntry(
+      JournalEntry(
+        id: uuidGenerator.v4(),
+        content: content.trim(),
+        occurredAt: now,
+        eventID: eventID,
+        assetID: assetID,
+        obligationID: obligationID,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+  }
+
+  Future<Result<void>> deleteJournalEntry(String entryID) {
+    return ledgerRepository.softDeleteJournalEntry(
+      entryID,
+      deletedAtMilliseconds: clockMilliseconds(),
+    );
+  }
+
+  static List<({Category category, int depth})> buildFlattenedCategories(
+    List<Category> categories,
+  ) {
+    final childrenByParentID = <String?, List<Category>>{};
+    for (final category in categories) {
+      childrenByParentID.putIfAbsent(category.parentID, () => []).add(category);
+    }
+
+    final flattened = <({Category category, int depth})>[];
+    final visitedIDs = <String>{};
+
+    void visitBranch(String? parentID, int depth) {
+      final children = childrenByParentID[parentID];
+      if (children == null) return;
+      for (final child in children) {
+        if (!visitedIDs.add(child.id)) continue;
+        flattened.add((category: child, depth: depth));
+        visitBranch(child.id, depth + 1);
+      }
+    }
+
+    visitBranch(null, 0);
+    // Append any categories whose parent was deleted or archived out of the active map.
+    for (final category in categories) {
+      if (visitedIDs.add(category.id)) {
+        flattened.add((category: category, depth: 0));
+      }
+    }
+    return List.unmodifiable(flattened);
+  }
+
+  @override
+  void dispose() {
+    subscription?.cancel();
+    super.dispose();
+  }
+}

@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:money_manager/app.dart';
@@ -8,6 +9,7 @@ import 'package:money_manager/domain/entities/asset.dart';
 import 'package:money_manager/domain/entities/category.dart';
 import 'package:money_manager/domain/entities/financial_event.dart';
 import 'package:money_manager/domain/entities/obligation.dart';
+import 'package:money_manager/ui/core/widgets/motion_widgets.dart';
 
 void main() {
   setUpAll(() {
@@ -23,7 +25,7 @@ void main() {
     });
   });
 
-  group('MoneyManagerApp adaptive shell & live Overview', () {
+  group('MoneyManagerApp adaptive shell & all 4 branches', () {
     Future<AppDependencies> seedDependencies() async {
       final dependencies = AppDependencies.inMemory();
       final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -105,7 +107,7 @@ void main() {
       return dependencies;
     }
 
-    testWidgets('uses NavigationBar on compact width (< 600px) and shows live net worth',
+    testWidgets('navigates all 4 branches cleanly on compact width (< 600px)',
         (tester) async {
       final dependencies = await seedDependencies();
       addTearDown(dependencies.dispose);
@@ -121,15 +123,86 @@ void main() {
       expect(find.byType(NavigationRail), findsNothing);
       expect(find.text('Rp 2.500.000'), findsWidgets);
       expect(find.text('Rp 2.100.000'), findsOneWidget);
-      expect(find.text('25.0%'), findsOneWidget);
+
+      await tester.tap(find.text('Ledger'));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.byType(AnimatedBranchContainer), findsOneWidget);
+      expect(find.text('Rp 2.100.000'), findsOneWidget);
+      expect(find.text('Groceries'), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      expect(find.text('Rp 2.100.000'), findsNothing);
+      expect(find.text('Groceries'), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('BCA'), findsWidgets);
+
+      await tester.drag(find.byType(PageView), const Offset(300, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Groceries'), findsOneWidget);
+
+      final indicatorFinder = find.byKey(
+        const ValueKey('draggable-tab-indicator'),
+      );
+      final initialIndicatorLeft = tester.getTopLeft(indicatorFinder).dx;
+      final eventsTabCenter = tester.getCenter(find.text('Events'));
+      final assetsTabCenter = tester.getCenter(find.text('Assets'));
+      final dragDistance = assetsTabCenter - eventsTabCenter;
+
+      final dragGesture = await tester.startGesture(eventsTabCenter);
+      await tester.pump();
+      await dragGesture.moveBy(dragDistance * 0.5);
+      await tester.pump();
+
+      final midDragIndicatorLeft = tester.getTopLeft(indicatorFinder).dx;
+      expect(midDragIndicatorLeft, greaterThan(initialIndicatorLeft));
+      expect(
+        midDragIndicatorLeft,
+        lessThan(initialIndicatorLeft + dragDistance.dx),
+      );
+
+      await dragGesture.moveBy(dragDistance * 0.5);
+      await tester.pump();
+      await dragGesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('BCA'), findsWidgets);
+
+      await tester.tap(find.text('Events'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Record Event'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Reports'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PieChart), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.byType(BarChart), findsOneWidget);
+      expect(find.byType(LineChart), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Asset Allocation'), findsOneWidget);
+
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export .db Snapshot'), findsOneWidget);
+      expect(find.text('Google Drive Sync'), findsOneWidget);
     });
 
-    testWidgets('uses NavigationRail on expanded width (>= 600px) and shows live net worth',
+    testWidgets('navigates all 4 branches cleanly on expanded width (>= 600px)',
         (tester) async {
       final dependencies = await seedDependencies();
       addTearDown(dependencies.dispose);
 
-      tester.view.physicalSize = const Size(900, 700);
+      tester.view.physicalSize = const Size(1000, 760);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
@@ -140,7 +213,33 @@ void main() {
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.text('Rp 2.500.000'), findsWidgets);
       expect(find.text('Rp 2.100.000'), findsOneWidget);
-      expect(find.text('25.0%'), findsOneWidget);
+
+      await tester.tap(find.text('Ledger'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payday'), findsOneWidget);
+
+      await tester.drag(find.byType(PageView), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('BCA'), findsWidgets);
+
+      await tester.tap(find.text('Reports'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PieChart), findsOneWidget);
+
+      final monthlyTabCenter = tester.getCenter(find.text('Monthly'));
+      final trendsTabCenter = tester.getCenter(find.text('Trends'));
+      await tester.dragFrom(
+        monthlyTabCenter,
+        trendsTabCenter - monthlyTabCenter,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BarChart), findsOneWidget);
+      expect(find.byType(LineChart), findsOneWidget);
+
+      await tester.tap(find.text('Sync'));
+      await tester.pumpAndSettle();
+      expect(find.text('Local SQLite Snapshot (.db)'), findsOneWidget);
     });
   });
 }

@@ -28,6 +28,11 @@ class AdaptiveShell extends StatelessWidget {
       icon: Icons.pie_chart_outline,
       selectedIcon: Icons.pie_chart,
     ),
+    (
+      label: 'Sync',
+      icon: Icons.sync_outlined,
+      selectedIcon: Icons.sync,
+    ),
   ];
 
   void handleDestinationSelected(int index) {

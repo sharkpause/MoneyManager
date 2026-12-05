@@ -4,7 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'core/di/app_dependencies.dart';
 import 'ui/core/theme/app_theme.dart';
 import 'ui/core/widgets/adaptive_shell.dart';
+import 'ui/core/widgets/motion_widgets.dart';
+import 'ui/features/ledger/ledger_screen.dart';
 import 'ui/features/overview/overview_screen.dart';
+import 'ui/features/reports/reports_screen.dart';
+import 'ui/features/sync/sync_screen.dart';
 
 class MoneyManagerApp extends StatefulWidget {
   const MoneyManagerApp({
@@ -34,8 +38,9 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
     router = GoRouter(
       initialLocation: '/overview',
       routes: [
-        StatefulShellRoute.indexedStack(
+        StatefulShellRoute(
           builder: buildAdaptiveShell,
+          navigatorContainerBuilder: buildAnimatedBranchContainer,
           branches: [
             StatefulShellBranch(
               routes: [
@@ -61,6 +66,14 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
                 ),
               ],
             ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/sync',
+                  builder: buildSyncRoute,
+                ),
+              ],
+            ),
           ],
         ),
       ],
@@ -75,6 +88,17 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
     return AdaptiveShell(navigationShell: navigationShell);
   }
 
+  Widget buildAnimatedBranchContainer(
+    BuildContext context,
+    StatefulNavigationShell navigationShell,
+    List<Widget> children,
+  ) {
+    return AnimatedBranchContainer(
+      currentIndex: navigationShell.currentIndex,
+      children: children,
+    );
+  }
+
   Widget buildOverviewRoute(BuildContext context, GoRouterState state) {
     return OverviewScreen(
       ledgerRepository: activeDependencies.ledgerRepository,
@@ -82,11 +106,24 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
   }
 
   Widget buildLedgerRoute(BuildContext context, GoRouterState state) {
-    return const PlaceholderSection(title: 'Ledger');
+    return LedgerScreen(
+      ledgerRepository: activeDependencies.ledgerRepository,
+    );
   }
 
   Widget buildReportsRoute(BuildContext context, GoRouterState state) {
-    return const PlaceholderSection(title: 'Reports');
+    return ReportsScreen(
+      ledgerRepository: activeDependencies.ledgerRepository,
+    );
+  }
+
+  Widget buildSyncRoute(BuildContext context, GoRouterState state) {
+    return SyncScreen(
+      databaseFileService: activeDependencies.databaseFileService,
+      databaseMerger: activeDependencies.databaseMerger,
+      googleDriveSyncService: activeDependencies.googleDriveSyncService,
+      oauthConfigResolver: activeDependencies.oauthConfigResolver,
+    );
   }
 
   @override
@@ -103,23 +140,6 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       routerConfig: router,
-    );
-  }
-}
-
-class PlaceholderSection extends StatelessWidget {
-  const PlaceholderSection({
-    super.key,
-    required this.title,
-  });
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(child: Text('$title coming soon')),
     );
   }
 }

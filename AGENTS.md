@@ -43,6 +43,7 @@ lib/
 - **View rules**: Zero math/DB calls in Views; share one `ViewModel` and switch layouts via `LayoutBuilder` width, never `Platform.is*`.
 - **DB & Sync**: Derive balances/reports from `events` (no cached balance columns); merge `.db` transactionally in FK order (`categories → assets → obligations → events → journal_entries`) via `updated_at` + `deleted_at`, excluding `local_sync_meta`.
 - **iOS SideStore safety**: Never add paid Apple entitlements (iCloud, Push, App Groups, custom Keychain groups) or hardcoded Bundle-ID checks; SideStore re-signs the `.ipa` with a personal Apple ID and rewrites the Bundle ID/Team ID.
+- No need to write tests for visuals
 
 # Coding Conventions
 - Always use descriptive variable names even when that variables is used only a couple times. Example: "database" not "db", "for(final row in rows)" not "for (final r in rows)",
@@ -50,3 +51,8 @@ lib/
 - For abbreviations in camelCase always spell all uppercased, for example: "ID" not "Id" .
 - Don't add comments describing what a codeblock does, describe why it's there but only for non-obvious code.
 - Don't embed long logic into a widget's callback, for example if a button's onTap requires more than one operation it should be changed to call a function instead
+- Don't reinvent the wheel, if a complex component is needed search for a library first before implementing.
+
+# Design
+- **Aesthetic**: Clean, calm, Material 3 (subtle hairline borders & tonal surfaces over heavy shadows; generous spacing). Support Light & Dark mode. Don't make it overly fancy with random neons and blurs that make the app look like vibecoded slop. The primary color is blue-ish.
+- **Animations**: Prefer Flutter's implicit animations, no manual spring physics unless genuinely necessary. Every transition and movement needs an animation so no widget seemingly snaps or pops into existence
