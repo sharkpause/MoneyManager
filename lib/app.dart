@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'core/di/app_dependencies.dart';
 import 'ui/core/theme/app_theme.dart';
 import 'ui/core/widgets/adaptive_shell.dart';
+import 'ui/core/widgets/keyboard_dismiss.dart';
 import 'ui/core/widgets/motion_widgets.dart';
 import 'ui/features/ledger/ledger_screen.dart';
 import 'ui/features/overview/overview_screen.dart';
@@ -133,12 +134,19 @@ class MoneyManagerAppState extends State<MoneyManagerApp> {
     super.dispose();
   }
 
+  Widget buildAppWrapper(BuildContext context, Widget? child) {
+    return KeyboardDismissScope(
+      child: child ?? const SizedBox.shrink(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: 'Money Manager',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
+      builder: buildAppWrapper,
       routerConfig: router,
     );
   }

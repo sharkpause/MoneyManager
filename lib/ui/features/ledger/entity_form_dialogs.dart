@@ -7,6 +7,7 @@ import '../../../domain/entities/category.dart';
 import '../../../domain/entities/journal_entry.dart';
 import '../../../domain/entities/obligation.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'ledger_view_model.dart';
 
@@ -142,6 +143,7 @@ class AssetFormDialogState extends State<AssetFormDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: nameController,
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Name (e.g. BCA, Cash, BBCA)',
                 ),
@@ -151,6 +153,7 @@ class AssetFormDialogState extends State<AssetFormDialog> {
                 controller: initialBalanceController,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Initial Balance (Rp)',
                 ),
@@ -345,6 +348,7 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: nameController,
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Name (e.g. Friend Split, Phone Installment)',
                 ),
@@ -352,6 +356,7 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: counterpartyController,
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Counterparty (Optional)',
                 ),
@@ -361,6 +366,7 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
                 controller: initialAmountController,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Initial Balance (Rp)',
                 ),
@@ -531,6 +537,7 @@ class CategoryFormDialogState extends State<CategoryFormDialog> {
             children: [
               TextField(
                 controller: nameController,
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 decoration: const InputDecoration(
                   labelText: 'Category Name (e.g. Food, Coffee)',
                 ),
@@ -715,6 +722,7 @@ class JournalEntryDialogState extends State<JournalEntryDialog> {
             TextField(
               controller: contentController,
               maxLines: 4,
+              onTapOutside: KeyboardDismiss.onTapOutside,
               decoration: const InputDecoration(
                 labelText: 'Note',
                 hintText: 'Context, trade-in credit, investment thesis...',

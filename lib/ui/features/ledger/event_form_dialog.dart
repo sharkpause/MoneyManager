@@ -7,6 +7,7 @@ import '../../../domain/entities/asset.dart';
 import '../../../domain/entities/financial_event.dart';
 import '../../../domain/entities/obligation.dart';
 import '../../core/widgets/event_presentation.dart';
+import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'ledger_view_model.dart';
 
@@ -390,6 +391,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   labelText: 'Amount (Rp)',
                   helperText: amountHelperText,
                 ),
+                onTapOutside: KeyboardDismiss.onTapOutside,
                 onChanged: handleAmountChanged,
               ),
               const SizedBox(height: 12),
@@ -398,6 +400,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   Expanded(
                     child: TextField(
                       controller: titleController,
+                      onTapOutside: KeyboardDismiss.onTapOutside,
                       decoration: const InputDecoration(
                         labelText: 'Title (Optional)',
                       ),
@@ -544,6 +547,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                 TextField(
                   controller: journalController,
                   maxLines: 2,
+                  onTapOutside: KeyboardDismiss.onTapOutside,
                   decoration: const InputDecoration(
                     labelText: 'Journal Note (Optional)',
                   ),

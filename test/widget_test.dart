@@ -172,9 +172,56 @@ void main() {
 
       await tester.tap(find.text('Events'));
       await tester.pumpAndSettle();
+
+      final searchFieldFinder = find.widgetWithText(
+        TextField,
+        'Search events, categories, accounts...',
+      );
+      final typeDropdownFinder =
+          find.byType(DropdownButtonFormField<EventType?>);
+      expect(
+        tester.getTopLeft(typeDropdownFinder).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(searchFieldFinder).dy),
+      );
+
+      await tester.tap(searchFieldFinder);
+      await tester.pump();
+      final searchEditable = tester.widget<EditableText>(
+        find.descendant(
+          of: searchFieldFinder,
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(searchEditable.focusNode.hasFocus, isTrue);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('Ledger'),
+        ),
+      );
+      await tester.pump();
+      expect(searchEditable.focusNode.hasFocus, isFalse);
+
       await tester.tap(find.text('Event'));
       await tester.pumpAndSettle();
       expect(find.text('Record Event'), findsOneWidget);
+
+      final amountFieldFinder = find.widgetWithText(TextField, 'Amount (Rp)');
+      await tester.tap(amountFieldFinder);
+      await tester.pump();
+      final amountEditable = tester.widget<EditableText>(
+        find.descendant(
+          of: amountFieldFinder,
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(amountEditable.focusNode.hasFocus, isTrue);
+
+      await tester.tap(find.text('Record Event'));
+      await tester.pump();
+      expect(amountEditable.focusNode.hasFocus, isFalse);
+
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 

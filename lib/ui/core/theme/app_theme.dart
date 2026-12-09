@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
-  static const Color primarySeed = Color(0xFF2563EB);
+  static const Color primarySeed = Color(0xFF007AFF);
 
   static const List<Color> chartPalette = [
-    Color(0xFF2563EB),
+    Color(0xFF007AFF),
     Color(0xFF0D9488),
     Color(0xFF4F46E5),
     Color(0xFF0284C7),
@@ -15,9 +15,19 @@ abstract final class AppTheme {
   ];
 
   static ThemeData light() {
-    final colorScheme = ColorScheme.fromSeed(
+    final baseScheme = ColorScheme.fromSeed(
       seedColor: primarySeed,
       brightness: Brightness.light,
+    );
+    final colorScheme = baseScheme.copyWith(
+      primary: const Color(0xFF007AFF),
+      onPrimary: Colors.white,
+      primaryContainer: const Color(0xFFD6EAFF),
+      onPrimaryContainer: const Color(0xFF003B7A),
+      secondary: const Color(0xFF0D6EFD),
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xFFDCEEFF),
+      onSecondaryContainer: const Color(0xFF003B7A),
     );
     return buildTheme(
       colorScheme: colorScheme,
@@ -27,9 +37,19 @@ abstract final class AppTheme {
   }
 
   static ThemeData dark() {
-    final colorScheme = ColorScheme.fromSeed(
+    final baseScheme = ColorScheme.fromSeed(
       seedColor: primarySeed,
       brightness: Brightness.dark,
+    );
+    final colorScheme = baseScheme.copyWith(
+      primary: const Color(0xFF0A84FF),
+      onPrimary: Colors.white,
+      primaryContainer: const Color(0xFF004085),
+      onPrimaryContainer: const Color(0xFFD6EAFF),
+      secondary: const Color(0xFF3D8BFD),
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xFF0D3B6E),
+      onSecondaryContainer: const Color(0xFFDCEEFF),
     );
     return buildTheme(
       colorScheme: colorScheme,

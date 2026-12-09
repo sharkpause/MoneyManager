@@ -2,6 +2,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/widgets/event_presentation.dart';
+import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'sync_view_model.dart';
 
@@ -234,6 +235,7 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: clientIDController,
+                      onTapOutside: KeyboardDismiss.onTapOutside,
                       decoration: const InputDecoration(
                         labelText: 'Client ID',
                       ),
@@ -242,6 +244,7 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
                     TextField(
                       controller: clientSecretController,
                       obscureText: true,
+                      onTapOutside: KeyboardDismiss.onTapOutside,
                       decoration: const InputDecoration(
                         labelText: 'Client Secret',
                       ),

@@ -8,6 +8,7 @@ import '../../../domain/entities/journal_entry.dart';
 import '../../../domain/entities/obligation.dart';
 import '../../../domain/reports/open_obligations_report.dart';
 import '../../core/widgets/event_presentation.dart';
+import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'entity_form_dialogs.dart';
 import 'event_form_dialog.dart';
@@ -31,40 +32,37 @@ class EventsListPane extends StatelessWidget {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Search events, categories, accounts...',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: viewModel.updateSearchQuery,
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search events, categories, accounts...',
+                    prefixIcon: Icon(Icons.search),
                   ),
+                  onTapOutside: KeyboardDismiss.onTapOutside,
+                  onChanged: viewModel.updateSearchQuery,
                 ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 180,
-                  child: DropdownButtonFormField<EventType?>(
-                    initialValue: viewModel.filterEventType,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Type'),
-                    items: [
-                      const DropdownMenuItem<EventType?>(
-                        value: null,
-                        child: Text('All types'),
-                      ),
-                      for (final eventType in EventType.values)
-                        DropdownMenuItem<EventType?>(
-                          value: eventType,
-                          child: Text(
-                            EventPresentation.label(eventType),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<EventType?>(
+                  initialValue: viewModel.filterEventType,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: [
+                    const DropdownMenuItem<EventType?>(
+                      value: null,
+                      child: Text('All types'),
+                    ),
+                    for (final eventType in EventType.values)
+                      DropdownMenuItem<EventType?>(
+                        value: eventType,
+                        child: Text(
+                          EventPresentation.label(eventType),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                    ],
-                    onChanged: viewModel.selectEventTypeFilter,
-                  ),
+                      ),
+                  ],
+                  onChanged: viewModel.selectEventTypeFilter,
                 ),
               ],
             ),
