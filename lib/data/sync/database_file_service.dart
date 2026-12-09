@@ -22,6 +22,11 @@ class FileSelectorDatabaseFileService implements DatabaseFileService {
     XTypeGroup(
       label: 'SQLite Database',
       extensions: ['db', 'sqlite'],
+      uniformTypeIdentifiers: [
+        'public.database',
+        'public.data',
+        'public.item',
+      ],
     ),
   ];
 

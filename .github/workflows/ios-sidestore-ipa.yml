@@ -1,0 +1,94 @@
+name: Build iOS Unsigned IPA (SideStore)
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run test suite
+        run: flutter test
+
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build unsigned iOS release
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Runner.app into unsigned .ipa
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ipa/Payload/
+          (cd build/ipa && zip -r -y MoneyManager-unsigned.ipa Payload)
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoneyManager-unsigned-ipa
+          path: build/ipa/MoneyManager-unsigned.ipa
+          retention-days: 14
+
+      - name: Publish unsigned IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            TITLE="Money Manager ${GITHUB_REF_NAME}"
+            PRERELEASE_FLAG=""
+            NOTES="Unsigned iOS build for SideStore (commit ${GITHUB_SHA::7})."
+          else
+            TAG_NAME="sidestore-latest"
+            TITLE="Money Manager Latest (SideStore)"
+            PRERELEASE_FLAG="--prerelease"
+            NOTES="Latest unsigned iOS build for SideStore from ${GITHUB_REF_NAME} (${GITHUB_SHA::7})."
+          fi
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" build/ipa/MoneyManager-unsigned.ipa --clobber
+            gh release edit "$TAG_NAME" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG_NAME" build/ipa/MoneyManager-unsigned.ipa \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              $PRERELEASE_FLAG
+          fi
