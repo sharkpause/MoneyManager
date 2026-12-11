@@ -55,3 +55,4 @@ lib/core/config/oauth_secrets.dart
 *.db
 *.db-wal
 *.db-shm
+*.mmbak
