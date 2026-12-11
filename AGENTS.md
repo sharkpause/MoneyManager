@@ -54,5 +54,5 @@ lib/
 - Don't reinvent the wheel, if a complex component is needed search for a library first before implementing.
 
 # Design
-- **Aesthetic**: Clean, calm, Material 3 (subtle hairline borders & tonal surfaces over heavy shadows; generous spacing). Support Light & Dark mode. Don't make it overly fancy with random neons and blurs that make the app look like vibecoded slop. The primary color is blue-ish.
+- **Aesthetic**: Clean, calm, Material 3 (elevated borderless cards with subtle-to-deep tiered shadows by element significance and clean tonal surfaces; generous spacing). Support Light & Dark mode. Don't make it overly fancy with random neons and blurs that make the app look like vibecoded slop. The primary color is crisp iOS/Bootstrap blue.
 - **Animations**: Prefer Flutter's implicit animations, no manual spring physics unless genuinely necessary. Every transition and movement needs an animation so no widget seemingly snaps or pops into existence

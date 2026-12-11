@@ -7,6 +7,7 @@ import '../../../domain/entities/financial_event.dart';
 import '../../../domain/entities/journal_entry.dart';
 import '../../../domain/entities/obligation.dart';
 import '../../../domain/reports/open_obligations_report.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/event_presentation.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
@@ -19,76 +20,121 @@ class EventsListPane extends StatelessWidget {
     super.key,
     required this.viewModel,
     required this.onEventTapped,
+    this.onEventLongPressed,
+    this.padding = EdgeInsets.zero,
   });
 
   final LedgerViewModel viewModel;
   final void Function(FinancialEvent event) onEventTapped;
+  final void Function(FinancialEvent event)? onEventLongPressed;
+  final EdgeInsetsGeometry padding;
+
+  Widget buildFilterCard() {
+    return Card(
+      elevation: AppElevation.subtle,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              decoration: const InputDecoration(
+                hintText: 'Search events, categories, accounts...',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onTapOutside: KeyboardDismiss.onTapOutside,
+              onChanged: viewModel.updateSearchQuery,
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<EventType?>(
+              initialValue: viewModel.filterEventType,
+              isExpanded: true,
+              menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
+              decoration: const InputDecoration(labelText: 'Type'),
+              items: [
+                const DropdownMenuItem<EventType?>(
+                  value: null,
+                  child: Text('All types'),
+                ),
+                for (final eventType in EventType.values)
+                  DropdownMenuItem<EventType?>(
+                    value: eventType,
+                    child: Text(
+                      EventPresentation.label(eventType),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: viewModel.selectEventTypeFilter,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildEventRow(BuildContext context, int index) {
+    final event = viewModel.filteredEvents[index];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: EventListCard(
+        event: event,
+        selected: viewModel.selectedEventID == event.id,
+        subtitle: buildEventSubtitle(event),
+        onTap: () => onEventTapped(event),
+        onLongPress: onEventLongPressed == null
+            ? null
+            : () => onEventLongPressed!(event),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Search events, categories, accounts...',
-                    prefixIcon: Icon(Icons.search),
-                  ),
-                  onTapOutside: KeyboardDismiss.onTapOutside,
-                  onChanged: viewModel.updateSearchQuery,
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<EventType?>(
-                  initialValue: viewModel.filterEventType,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Type'),
-                  items: [
-                    const DropdownMenuItem<EventType?>(
-                      value: null,
-                      child: Text('All types'),
-                    ),
-                    for (final eventType in EventType.values)
-                      DropdownMenuItem<EventType?>(
-                        value: eventType,
-                        child: Text(
-                          EventPresentation.label(eventType),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: viewModel.selectEventTypeFilter,
-                ),
-              ],
-            ),
-          ),
+    final events = viewModel.filteredEvents;
+    final resolvedPadding = padding.resolve(Directionality.of(context));
+    final headerPadding = EdgeInsets.fromLTRB(
+      resolvedPadding.left,
+      resolvedPadding.top,
+      resolvedPadding.right,
+      12,
+    );
+    final listPadding = EdgeInsets.fromLTRB(
+      resolvedPadding.left,
+      0,
+      resolvedPadding.right,
+      resolvedPadding.bottom,
+    );
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: headerPadding,
+          sliver: SliverToBoxAdapter(child: buildFilterCard()),
         ),
-        const SizedBox(height: 12),
-        if (viewModel.filteredEvents.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text('No events match the current filter.'),
+        if (events.isEmpty)
+          SliverPadding(
+            padding: listPadding,
+            sliver: const SliverToBoxAdapter(
+              child: Card(
+                elevation: AppElevation.subtle,
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    child: Text('No events match the current filter.'),
+                  ),
+                ),
               ),
             ),
           )
         else
-          for (final event in viewModel.filteredEvents)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: EventListCard(
-                event: event,
-                selected: viewModel.selectedEventID == event.id,
-                subtitle: buildEventSubtitle(event),
-                onTap: () => onEventTapped(event),
-              ),
+          SliverPadding(
+            padding: listPadding,
+            sliver: SliverList.builder(
+              itemCount: events.length,
+              itemBuilder: buildEventRow,
             ),
+          ),
       ],
     );
   }
@@ -121,56 +167,57 @@ class EventListCard extends StatelessWidget {
     required this.selected,
     required this.subtitle,
     required this.onTap,
+    this.onLongPress,
   });
 
   final FinancialEvent event;
   final bool selected;
   final String subtitle;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
+    return SmoothSurfaceCard(
+      highlighted: selected,
       borderRadius: BorderRadius.circular(14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       onTap: onTap,
-      child: SmoothSurfaceCard(
-        highlighted: selected,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              EventPresentation.icon(event.type),
-              color: theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    event.title ?? EventPresentation.label(event.type),
-                    style: theme.textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
+      onLongPress: onLongPress,
+      child: Row(
+        children: [
+          Icon(
+            EventPresentation.icon(event.type),
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event.title ?? EventPresentation.label(event.type),
+                  style: theme.textTheme.titleSmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text(
-              RupiahFormatter.format(event.amountRp),
-              style: theme.textTheme.titleSmall,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            RupiahFormatter.format(event.amountRp),
+            style: theme.textTheme.titleSmall,
+          ),
+        ],
       ),
     );
   }
@@ -219,6 +266,7 @@ class EventDetailPane extends StatelessWidget {
     final notes = viewModel.entriesForEvent(event.id);
 
     return Card(
+      elevation: AppElevation.prominent,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -656,13 +704,46 @@ class ObligationsManagementPane extends StatelessWidget {
   }
 }
 
-class CategoriesManagementPane extends StatelessWidget {
+class CategoriesManagementPane extends StatefulWidget {
   const CategoriesManagementPane({
     super.key,
     required this.viewModel,
+    this.padding = EdgeInsets.zero,
+    this.maxWidth,
   });
 
   final LedgerViewModel viewModel;
+  final EdgeInsetsGeometry padding;
+  final double? maxWidth;
+
+  @override
+  State<CategoriesManagementPane> createState() =>
+      CategoriesManagementPaneState();
+}
+
+class CategoriesManagementPaneState extends State<CategoriesManagementPane> {
+  final Set<String> expandedCategoryIDs = <String>{};
+  String searchQuery = '';
+
+  void updateSearchQuery(String query) {
+    setState(() {
+      searchQuery = query;
+    });
+  }
+
+  void toggleCategoryExpanded(String categoryID) {
+    setState(() {
+      if (!expandedCategoryIDs.remove(categoryID)) {
+        expandedCategoryIDs.add(categoryID);
+      }
+    });
+  }
+
+  void collapseAllCategories() {
+    setState(() {
+      expandedCategoryIDs.clear();
+    });
+  }
 
   Future<void> openCategoryDialog(
     BuildContext context, {
@@ -672,80 +753,383 @@ class CategoriesManagementPane extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => CategoryFormDialog(
-        viewModel: viewModel,
+        viewModel: widget.viewModel,
         existingCategory: existing,
         initialParentID: initialParentID,
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final tree = viewModel.flattenedCategoryTree;
-    if (tree.isEmpty) {
-      return const Card(
+  Future<void> openDeleteCategoryDialog(
+    BuildContext context,
+    Category category,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => DeleteCategoryDialog(
+        viewModel: widget.viewModel,
+        category: category,
+      ),
+    );
+  }
+
+  bool matchesOrHasMatchingDescendant(
+    Category category,
+    String normalizedQuery,
+    Map<String?, List<Category>> childrenByParent,
+    Set<String> visitedIDs,
+  ) {
+    if (!visitedIDs.add(category.id)) {
+      return false;
+    }
+    if (category.name.toLowerCase().contains(normalizedQuery)) {
+      return true;
+    }
+    final children = childrenByParent[category.id] ?? const [];
+    for (final child in children) {
+      if (matchesOrHasMatchingDescendant(
+        child,
+        normalizedQuery,
+        childrenByParent,
+        visitedIDs,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Widget wrapConstrained(Widget child) {
+    if (widget.maxWidth == null) {
+      return child;
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: widget.maxWidth!),
+        child: child,
+      ),
+    );
+  }
+
+  Widget buildSearchHeader(bool isSearching) {
+    return wrapConstrained(
+      Card(
+        elevation: AppElevation.subtle,
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(
-            child: Text('No categories yet. Create categories like Food or Salary.'),
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search categories...',
+                    prefixIcon: Icon(Icons.search, size: 18),
+                  ),
+                  onTapOutside: KeyboardDismiss.onTapOutside,
+                  onChanged: updateSearchQuery,
+                ),
+              ),
+              if (!isSearching && expandedCategoryIDs.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: collapseAllCategories,
+                  child: const Text('Collapse all'),
+                ),
+              ],
+            ],
           ),
         ),
-      );
-    }
+      ),
+    );
+  }
 
-    return Card(
+  Widget buildCategoryBranch({
+    required BuildContext context,
+    required Category category,
+    required int depth,
+    required Map<String?, List<Category>> childrenByParent,
+    required String normalizedQuery,
+    required Set<String> ancestorIDs,
+  }) {
+    if (ancestorIDs.contains(category.id)) {
+      return const SizedBox.shrink();
+    }
+    final allChildren = Category.sortList(childrenByParent[category.id] ?? const []);
+    final visibleChildren = normalizedQuery.isEmpty
+        ? allChildren
+        : allChildren
+            .where(
+              (child) => matchesOrHasMatchingDescendant(
+                child,
+                normalizedQuery,
+                childrenByParent,
+                <String>{...ancestorIDs, category.id},
+              ),
+            )
+            .toList(growable: false);
+
+    final hasChildren = allChildren.isNotEmpty;
+    final isExpanded = hasChildren &&
+        (normalizedQuery.isNotEmpty
+            ? visibleChildren.isNotEmpty
+            : expandedCategoryIDs.contains(category.id));
+
+    final subtitleParts = <String>[
+      if (hasChildren)
+        '${allChildren.length} ${allChildren.length == 1 ? 'subcategory' : 'subcategories'}',
+      if (category.isArchived) 'Archived',
+    ];
+    final theme = Theme.of(context);
+    final indent = (depth * 14.0).clamp(0.0, 42.0);
+    final nextAncestors = {...ancestorIDs, category.id};
+
+    return Padding(
+      padding: EdgeInsets.only(left: indent, bottom: 8),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final entry in tree)
-            ListTile(
-              contentPadding: EdgeInsets.only(
-                left: 16.0 + entry.depth * 22.0,
-                right: 8,
-              ),
-              leading: CircleAvatar(
-                radius: 10,
-                backgroundColor: entry.category.color != null
-                    ? Color(entry.category.color!)
-                    : Theme.of(context).colorScheme.primaryContainer,
-              ),
-              title: Text(entry.category.name),
-              subtitle: entry.category.isArchived
-                  ? const Text('Archived')
+          Card(
+            elevation:
+                depth == 0 ? AppElevation.standard : AppElevation.subtle,
+            child: ListTile(
+              onTap: hasChildren
+                  ? () => toggleCategoryExpanded(category.id)
                   : null,
+              contentPadding: const EdgeInsets.only(left: 12, right: 4),
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasChildren)
+                    AnimatedRotation(
+                      turns: isExpanded ? 0.25 : 0.0,
+                      duration: AppMotion.shortDuration,
+                      curve: AppMotion.curve,
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 18),
+                  const SizedBox(width: 6),
+                  CircleAvatar(
+                    radius: 8,
+                    backgroundColor: category.color != null
+                        ? Color(category.color!)
+                        : theme.colorScheme.primaryContainer,
+                  ),
+                ],
+              ),
+              title: Text(
+                category.name,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: subtitleParts.isEmpty
+                  ? null
+                  : Text(
+                      subtitleParts.join(' • '),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
                     tooltip: 'Add subcategory',
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     onPressed: () => openCategoryDialog(
                       context,
-                      initialParentID: entry.category.id,
+                      initialParentID: category.id,
                     ),
-                    icon: const Icon(Icons.subdirectory_arrow_right),
+                    icon: const Icon(Icons.subdirectory_arrow_right, size: 18),
                   ),
                   IconButton(
                     tooltip: 'Edit category',
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     onPressed: () => openCategoryDialog(
                       context,
-                      existing: entry.category,
+                      existing: category,
                     ),
-                    icon: const Icon(Icons.edit_outlined),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
                   ),
                   IconButton(
-                    tooltip: entry.category.isArchived ? 'Unarchive' : 'Archive',
+                    tooltip: category.isArchived ? 'Unarchive' : 'Archive',
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     onPressed: () =>
-                        viewModel.toggleArchiveCategory(entry.category),
+                        widget.viewModel.toggleArchiveCategory(category),
                     icon: Icon(
-                      entry.category.isArchived
+                      category.isArchived
                           ? Icons.unarchive_outlined
                           : Icons.archive_outlined,
+                      size: 18,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete category',
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(6),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    onPressed: () => openDeleteCategoryDialog(
+                      context,
+                      category,
+                    ),
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: theme.colorScheme.error,
                     ),
                   ),
                 ],
               ),
             ),
+          ),
+          if (hasChildren)
+            SmoothExpandable(
+              visible: isExpanded,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final child in visibleChildren)
+                      buildCategoryBranch(
+                        context: context,
+                        category: child,
+                        depth: depth + 1,
+                        childrenByParent: childrenByParent,
+                        normalizedQuery: normalizedQuery,
+                        ancestorIDs: nextAncestors,
+                      ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allCategories = widget.viewModel.ledger.categories;
+    if (allCategories.isEmpty) {
+      return Padding(
+        padding: widget.padding,
+        child: const Align(
+          alignment: Alignment.topCenter,
+          child: Card(
+            elevation: AppElevation.subtle,
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'No categories yet. Create categories like Food or Salary.',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final categoriesByID = widget.viewModel.ledger.categoriesByID;
+    final childrenByParent = Category.groupByParent(
+      allCategories,
+      categoriesByID,
+    );
+
+    final normalizedQuery = searchQuery.trim().toLowerCase();
+    final rootCategories = Category.sortList(childrenByParent[null] ?? const []);
+    final visibleRoots = normalizedQuery.isEmpty
+        ? rootCategories
+        : rootCategories
+            .where(
+              (category) => matchesOrHasMatchingDescendant(
+                category,
+                normalizedQuery,
+                childrenByParent,
+                <String>{},
+              ),
+            )
+            .toList(growable: false);
+
+    final resolvedPadding = widget.padding.resolve(Directionality.of(context));
+    final headerPadding = EdgeInsets.fromLTRB(
+      resolvedPadding.left,
+      resolvedPadding.top,
+      resolvedPadding.right,
+      10,
+    );
+    final listPadding = EdgeInsets.fromLTRB(
+      resolvedPadding.left,
+      0,
+      resolvedPadding.right,
+      resolvedPadding.bottom,
+    );
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: headerPadding,
+          sliver: SliverToBoxAdapter(
+            child: buildSearchHeader(normalizedQuery.isNotEmpty),
+          ),
+        ),
+        if (visibleRoots.isEmpty)
+          SliverPadding(
+            padding: listPadding,
+            sliver: SliverToBoxAdapter(
+              child: wrapConstrained(
+                const Card(
+                  elevation: AppElevation.subtle,
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('No categories match your search.'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: listPadding,
+            sliver: SliverList.builder(
+              itemCount: visibleRoots.length,
+              itemBuilder: (itemContext, index) => wrapConstrained(
+                buildCategoryBranch(
+                  context: itemContext,
+                  category: visibleRoots[index],
+                  depth: 0,
+                  childrenByParent: childrenByParent,
+                  normalizedQuery: normalizedQuery,
+                  ancestorIDs: const <String>{},
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -797,33 +1181,34 @@ class JournalNoteTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(note.content),
-                  const SizedBox(height: 2),
-                  Text(
-                    EventPresentation.formatShortDate(note.occurredAt),
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(note.content),
+                    const SizedBox(height: 2),
+                    Text(
+                      EventPresentation.formatShortDate(note.occurredAt),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Delete note',
-              onPressed: onDelete,
-              icon: const Icon(Icons.close, size: 16),
-            ),
-          ],
+              IconButton(
+                tooltip: 'Delete note',
+                onPressed: onDelete,
+                icon: const Icon(Icons.close, size: 16),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -21,29 +21,15 @@ class OAuthConfigResolver {
   static const String clientIDMetaKey = 'google_oauth_client_id';
   static const String clientSecretMetaKey = 'google_oauth_client_secret';
 
-  static const String environmentClientID =
-      String.fromEnvironment('GOOGLE_OAUTH_CLIENT_ID');
-  static const String environmentClientSecret =
-      String.fromEnvironment('GOOGLE_OAUTH_CLIENT_SECRET');
-
   Future<OAuthCredentials> resolve() async {
     final storedClientID =
         await ledgerRepository.getLocalMeta(clientIDMetaKey);
     final storedClientSecret =
         await ledgerRepository.getLocalMeta(clientSecretMetaKey);
 
-    final resolvedClientID =
-        (storedClientID != null && storedClientID.trim().isNotEmpty)
-            ? storedClientID.trim()
-            : environmentClientID.trim();
-    final resolvedClientSecret =
-        (storedClientSecret != null && storedClientSecret.trim().isNotEmpty)
-            ? storedClientSecret.trim()
-            : environmentClientSecret.trim();
-
     return OAuthCredentials(
-      clientID: resolvedClientID,
-      clientSecret: resolvedClientSecret,
+      clientID: storedClientID?.trim() ?? '',
+      clientSecret: storedClientSecret?.trim() ?? '',
     );
   }
 

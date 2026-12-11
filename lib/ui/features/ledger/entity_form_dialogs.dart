@@ -7,6 +7,7 @@ import '../../../domain/entities/category.dart';
 import '../../../domain/entities/journal_entry.dart';
 import '../../../domain/entities/obligation.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'ledger_view_model.dart';
@@ -109,14 +110,6 @@ class AssetFormDialogState extends State<AssetFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryOptions = widget.viewModel.flattenedCategoryTree
-        .where((entry) => !entry.category.isArchived)
-        .toList(growable: false);
-    final safeCategoryID =
-        categoryOptions.any((entry) => entry.category.id == selectedCategoryID)
-            ? selectedCategoryID
-            : null;
-
     return AlertDialog(
       title: Text(widget.existingAsset == null ? 'New Asset' : 'Edit Asset'),
       content: ConstrainedBox(
@@ -159,26 +152,11 @@ class AssetFormDialogState extends State<AssetFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                initialValue: safeCategoryID,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Category (Optional)',
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('None'),
-                  ),
-                  for (final entry in categoryOptions)
-                    DropdownMenuItem<String?>(
-                      value: entry.category.id,
-                      child: Text(
-                        '${'  ' * entry.depth}${entry.category.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              HierarchicalCategorySelector(
+                categories: widget.viewModel.ledger.categories,
+                selectedCategoryID: selectedCategoryID,
+                labelText: 'Category (Optional)',
+                nullLabel: 'None',
                 onChanged: handleCategoryChanged,
               ),
               SmoothExpandable(
@@ -312,14 +290,6 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final categoryOptions = widget.viewModel.flattenedCategoryTree
-        .where((entry) => !entry.category.isArchived)
-        .toList(growable: false);
-    final safeCategoryID =
-        categoryOptions.any((entry) => entry.category.id == selectedCategoryID)
-            ? selectedCategoryID
-            : null;
-
     return AlertDialog(
       title: Text(
         widget.existingObligation == null ? 'New Obligation' : 'Edit Obligation',
@@ -372,26 +342,11 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                initialValue: safeCategoryID,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Category (Optional)',
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('None'),
-                  ),
-                  for (final entry in categoryOptions)
-                    DropdownMenuItem<String?>(
-                      value: entry.category.id,
-                      child: Text(
-                        '${'  ' * entry.depth}${entry.category.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              HierarchicalCategorySelector(
+                categories: widget.viewModel.ledger.categories,
+                selectedCategoryID: selectedCategoryID,
+                labelText: 'Category (Optional)',
+                nullLabel: 'None',
                 onChanged: handleCategoryChanged,
               ),
               SmoothExpandable(
@@ -515,14 +470,6 @@ class CategoryFormDialogState extends State<CategoryFormDialog> {
   @override
   Widget build(BuildContext context) {
     final existingID = widget.existingCategory?.id;
-    final parentOptions = widget.viewModel.flattenedCategoryTree
-        .where((entry) =>
-            !entry.category.isArchived && entry.category.id != existingID)
-        .toList(growable: false);
-    final safeParentID =
-        parentOptions.any((entry) => entry.category.id == selectedParentID)
-            ? selectedParentID
-            : null;
 
     return AlertDialog(
       title: Text(
@@ -543,26 +490,12 @@ class CategoryFormDialogState extends State<CategoryFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String?>(
-                initialValue: safeParentID,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Parent Category (Optional)',
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('Top-level category'),
-                  ),
-                  for (final entry in parentOptions)
-                    DropdownMenuItem<String?>(
-                      value: entry.category.id,
-                      child: Text(
-                        '${'  ' * entry.depth}${entry.category.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              HierarchicalCategorySelector(
+                categories: widget.viewModel.ledger.categories,
+                selectedCategoryID: selectedParentID,
+                labelText: 'Parent Category (Optional)',
+                nullLabel: 'Top-level category',
+                excludedCategoryID: existingID,
                 onChanged: handleParentChanged,
               ),
               const SizedBox(height: 14),
@@ -626,22 +559,216 @@ class CategoryColorSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderColor = Theme.of(context).colorScheme.onSurface;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppMotion.shortDuration,
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: selected ? borderColor : Colors.transparent,
-            width: 2,
+    return AnimatedContainer(
+      duration: AppMotion.shortDuration,
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected ? borderColor : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+}
+
+class DeleteCategoryDialog extends StatefulWidget {
+  const DeleteCategoryDialog({
+    super.key,
+    required this.viewModel,
+    required this.category,
+  });
+
+  final LedgerViewModel viewModel;
+  final Category category;
+
+  @override
+  State<DeleteCategoryDialog> createState() => DeleteCategoryDialogState();
+}
+
+class DeleteCategoryDialogState extends State<DeleteCategoryDialog> {
+  bool deleteSubcategories = false;
+  bool isDeleting = false;
+  String? errorMessage;
+
+  void selectPromoteOption() {
+    setState(() => deleteSubcategories = false);
+  }
+
+  void selectDeleteSubcategoriesOption() {
+    setState(() => deleteSubcategories = true);
+  }
+
+  void closeDialog() {
+    Navigator.of(context).pop();
+  }
+
+  Future<void> confirmDeleteCategory() async {
+    setState(() {
+      isDeleting = true;
+      errorMessage = null;
+    });
+
+    final result = await widget.viewModel.deleteCategory(
+      widget.category.id,
+      deleteSubcategories: deleteSubcategories,
+    );
+
+    if (!mounted) return;
+    if (result is Err<void>) {
+      setState(() {
+        isDeleting = false;
+        errorMessage = result.message;
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Widget buildOptionTile({
+    required BuildContext context,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    return SmoothSurfaceCard(
+      highlighted: selected,
+      elevation: AppElevation.subtle,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      onTap: isDeleting ? null : onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            selected ? Icons.radio_button_checked : Icons.radio_button_off,
+            size: 20,
+            color: selected
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final impact = widget.viewModel.inspectCategoryDeleteImpact(
+      widget.category.id,
+    );
+    final affectedEventCount = deleteSubcategories
+        ? impact.subtreeEventCount
+        : impact.directEventCount;
+    final parentDestination = impact.parentCategoryName != null
+        ? '"${impact.parentCategoryName}"'
+        : 'top level';
+
+    return AlertDialog(
+      title: Text('Delete "${widget.category.name}"?'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Deleting "${widget.category.name}" removes it from category lists and pickers. Existing events remain untouched and continue appearing in reports as-is.',
+                style: theme.textTheme.bodyMedium,
+              ),
+              if (affectedEventCount > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '$affectedEventCount ${affectedEventCount == 1 ? 'event' : 'events'} in history will keep this category label in reports.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (impact.totalDescendantCount > 0) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Subcategories (${impact.totalDescendantCount})',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                buildOptionTile(
+                  context: context,
+                  title: 'Promote subcategories up one level',
+                  subtitle:
+                      'Move ${impact.directSubcategoryCount} direct ${impact.directSubcategoryCount == 1 ? 'subcategory' : 'subcategories'} to $parentDestination.',
+                  selected: !deleteSubcategories,
+                  onTap: selectPromoteOption,
+                ),
+                const SizedBox(height: 8),
+                buildOptionTile(
+                  context: context,
+                  title: 'Delete subcategories as well',
+                  subtitle:
+                      'Delete all ${impact.totalDescendantCount} descendant ${impact.totalDescendantCount == 1 ? 'subcategory' : 'subcategories'} while keeping historical events in reports.',
+                  selected: deleteSubcategories,
+                  onTap: selectDeleteSubcategoriesOption,
+                ),
+              ],
+              SmoothExpandable(
+                visible: errorMessage != null,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    errorMessage ?? '',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: isDeleting ? null : closeDialog,
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: theme.colorScheme.error,
+            foregroundColor: theme.colorScheme.onError,
+          ),
+          onPressed: isDeleting ? null : confirmDeleteCategory,
+          child: Text(isDeleting ? 'Deleting...' : 'Delete'),
+        ),
+      ],
     );
   }
 }

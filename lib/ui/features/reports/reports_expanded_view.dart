@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/draggable_tab_section.dart';
 import 'report_charts.dart';
 import 'report_sections.dart';
@@ -34,6 +35,7 @@ class ReportsExpandedView extends StatelessWidget {
                 PeriodSummaryStrip(viewModel: viewModel),
                 const SizedBox(height: 12),
                 Card(
+                  elevation: AppElevation.prominent,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: InteractiveCategoryPieChart(

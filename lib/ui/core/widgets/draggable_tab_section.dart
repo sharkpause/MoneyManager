@@ -1,20 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import 'motion_widgets.dart';
-
-class DraggableTabScrollBehavior extends MaterialScrollBehavior {
-  const DraggableTabScrollBehavior();
-
-  @override
-  Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-        PointerDeviceKind.invertedStylus,
-      };
-}
 
 class DraggableTabSection extends StatefulWidget {
   const DraggableTabSection({
@@ -40,187 +28,167 @@ class DraggableTabSection extends StatefulWidget {
   State<DraggableTabSection> createState() => DraggableTabSectionState();
 }
 
-class DraggableTabSectionState extends State<DraggableTabSection> {
-  late PageController pageController;
+class DraggableTabSectionState extends State<DraggableTabSection>
+    with TickerProviderStateMixin {
+  late TabController tabController;
+  late AnimationController snapController;
   int lastReportedIndex = 0;
-  int? programmaticTargetIndex;
   bool isDraggingTabBar = false;
   double dragGrabOffset = 0;
+  double snapStartOffset = 0;
 
   @override
   void initState() {
     super.initState();
     lastReportedIndex = widget.selectedIndex.clamp(0, widget.tabs.length - 1);
-    pageController = PageController(initialPage: lastReportedIndex);
+    tabController = createTabController(lastReportedIndex);
+    snapController = AnimationController(
+      vsync: this,
+      duration: AppMotion.shortDuration,
+    )..addListener(handleSnapAnimationTick);
+  }
+
+  TabController createTabController(int initialIndex) {
+    final controller = TabController(
+      length: widget.tabs.length,
+      initialIndex: initialIndex,
+      vsync: this,
+      animationDuration: AppMotion.standardDuration,
+    );
+    controller.addListener(handleTabControllerTick);
+    return controller;
   }
 
   @override
   void didUpdateWidget(covariant DraggableTabSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.tabs.length != widget.tabs.length) {
-      pageController.dispose();
+      tabController.removeListener(handleTabControllerTick);
+      tabController.dispose();
       lastReportedIndex = widget.selectedIndex.clamp(0, widget.tabs.length - 1);
-      programmaticTargetIndex = null;
-      pageController = PageController(initialPage: lastReportedIndex);
+      tabController = createTabController(lastReportedIndex);
       return;
     }
 
     final clampedTarget = widget.selectedIndex.clamp(0, widget.tabs.length - 1);
     if (clampedTarget != lastReportedIndex && !isDraggingTabBar) {
-      animateToTab(clampedTarget, notifyParent: false);
+      lastReportedIndex = clampedTarget;
+      tabController.animateTo(clampedTarget);
     }
   }
 
   @override
   void dispose() {
-    pageController.dispose();
+    snapController.removeListener(handleSnapAnimationTick);
+    snapController.dispose();
+    tabController.removeListener(handleTabControllerTick);
+    tabController.dispose();
     super.dispose();
   }
 
-  double currentPagePosition() {
-    final maxPageIndex = (widget.tabs.length - 1).toDouble();
-    if (!pageController.hasClients ||
-        !pageController.position.hasContentDimensions) {
-      return lastReportedIndex.toDouble().clamp(0.0, maxPageIndex);
-    }
-    return (pageController.page ?? lastReportedIndex.toDouble())
-        .clamp(0.0, maxPageIndex);
+  void handleSnapAnimationTick() {
+    if (isDraggingTabBar) return;
+    final curvedProgress = AppMotion.curve.transform(snapController.value);
+    final nextOffset = snapStartOffset * (1.0 - curvedProgress);
+    tabController.offset = nextOffset.abs() < 0.001 ? 0.0 : nextOffset;
   }
 
-  void handleTabTapped(int tabIndex) {
-    animateToTab(tabIndex);
-  }
-
-  void handlePageChanged(int pageIndex) {
-    if (!isDraggingTabBar &&
-        programmaticTargetIndex == null &&
-        pageIndex != lastReportedIndex) {
-      lastReportedIndex = pageIndex;
-      widget.onIndexChanged(pageIndex);
+  void handleTabControllerTick() {
+    if (!isDraggingTabBar && tabController.index != lastReportedIndex) {
+      lastReportedIndex = tabController.index;
+      widget.onIndexChanged(lastReportedIndex);
     }
   }
 
-  void animateToTab(int targetIndex, {bool notifyParent = true}) {
-    final clampedTarget = targetIndex.clamp(0, widget.tabs.length - 1);
-    programmaticTargetIndex = clampedTarget;
-    if (notifyParent && clampedTarget != lastReportedIndex) {
-      lastReportedIndex = clampedTarget;
-      widget.onIndexChanged(clampedTarget);
-    } else if (!notifyParent) {
-      lastReportedIndex = clampedTarget;
-    }
-
-    if (!pageController.hasClients) {
-      programmaticTargetIndex = null;
-      return;
-    }
-
-    pageController
-        .animateToPage(
-          clampedTarget,
-          duration: AppMotion.standardDuration,
-          curve: AppMotion.curve,
-        )
-        .whenComplete(() {
-          if (mounted && programmaticTargetIndex == clampedTarget) {
-            programmaticTargetIndex = null;
-          }
-        });
+  double currentFractionalIndex() {
+    final maxIndex = (widget.tabs.length - 1).toDouble();
+    return (tabController.index + tabController.offset).clamp(0.0, maxIndex);
   }
 
-  void jumpToPointerPosition(double pointerHorizontal, double availableWidth) {
-    if (availableWidth <= 0 ||
-        widget.tabs.isEmpty ||
-        !pageController.hasClients ||
-        !pageController.position.hasContentDimensions) {
-      return;
-    }
-
-    final segmentWidth = availableWidth / widget.tabs.length;
-    final fractionalPage = ((pointerHorizontal - dragGrabOffset) / segmentWidth)
-        .clamp(0.0, (widget.tabs.length - 1).toDouble());
-    pageController.jumpTo(
-      fractionalPage * pageController.position.viewportDimension,
-    );
-  }
-
-  void handleTabBarDragStart(
-    DragStartDetails details,
-    double availableWidth,
-  ) {
+  void scrubTabToPointer(double pointerHorizontal, double availableWidth) {
     if (availableWidth <= 0 || widget.tabs.isEmpty) {
       return;
     }
-
     final segmentWidth = availableWidth / widget.tabs.length;
-    final currentLeft = currentPagePosition() * segmentWidth;
+    final fractionalIndex = ((pointerHorizontal - dragGrabOffset) / segmentWidth)
+        .clamp(0.0, (widget.tabs.length - 1).toDouble());
+    final nearestIndex = fractionalIndex.round().clamp(0, widget.tabs.length - 1);
+    final nextOffset = (fractionalIndex - nearestIndex).clamp(-0.5, 0.5);
+
+    if (nearestIndex != tabController.index) {
+      tabController.offset = 0;
+      tabController.index = nearestIndex;
+    }
+    tabController.offset = nextOffset;
+  }
+
+  void handleTabBarDragStart(DragStartDetails details, double availableWidth) {
+    if (availableWidth <= 0 || widget.tabs.isEmpty) {
+      return;
+    }
+    snapController.stop();
+    final segmentWidth = availableWidth / widget.tabs.length;
+    final currentLeft = currentFractionalIndex() * segmentWidth;
     final pointerHorizontal = details.localPosition.dx;
     final grabbedActivePill = pointerHorizontal >= currentLeft &&
         pointerHorizontal <= currentLeft + segmentWidth;
 
-    programmaticTargetIndex = null;
-    if (grabbedActivePill) {
-      dragGrabOffset = pointerHorizontal - currentLeft;
-    } else {
-      dragGrabOffset = segmentWidth / 2;
-      jumpToPointerPosition(pointerHorizontal, availableWidth);
+    dragGrabOffset = grabbedActivePill
+        ? pointerHorizontal - currentLeft
+        : segmentWidth / 2;
+    setState(() => isDraggingTabBar = true);
+    if (!grabbedActivePill) {
+      scrubTabToPointer(pointerHorizontal, availableWidth);
     }
-
-    setState(() {
-      isDraggingTabBar = true;
-    });
   }
 
-  void handleTabBarDragUpdate(
-    DragUpdateDetails details,
-    double availableWidth,
-  ) {
-    jumpToPointerPosition(details.localPosition.dx, availableWidth);
+  void handleTabBarDragUpdate(DragUpdateDetails details, double availableWidth) {
+    scrubTabToPointer(details.localPosition.dx, availableWidth);
   }
 
   void handleTabBarDragEnd(DragEndDetails details) {
-    final currentPage = currentPagePosition();
+    final currentPosition = currentFractionalIndex();
     final horizontalVelocity = details.velocity.pixelsPerSecond.dx;
-    final int targetIndex;
-    if (horizontalVelocity.abs() > 350) {
-      targetIndex = (horizontalVelocity > 0
-              ? currentPage.ceil()
-              : currentPage.floor())
-          .clamp(0, widget.tabs.length - 1);
-    } else {
-      targetIndex = currentPage.round().clamp(0, widget.tabs.length - 1);
-    }
+    final targetIndex = horizontalVelocity.abs() > 350
+        ? (horizontalVelocity > 0
+                ? currentPosition.ceil()
+                : currentPosition.floor())
+            .clamp(0, widget.tabs.length - 1)
+        : currentPosition.round().clamp(0, widget.tabs.length - 1);
 
-    setState(() {
-      isDraggingTabBar = false;
-    });
-    animateToTab(targetIndex);
+    settleTabAfterDrag(targetIndex);
   }
 
   void handleTabBarDragCancel() {
-    setState(() {
-      isDraggingTabBar = false;
-    });
-    animateToTab(
-      currentPagePosition().round().clamp(0, widget.tabs.length - 1),
+    settleTabAfterDrag(
+      currentFractionalIndex().round().clamp(0, widget.tabs.length - 1),
     );
   }
 
-  Widget buildTabBarTrack(
-    BuildContext context,
-    BoxConstraints constraints,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+  void settleTabAfterDrag(int targetIndex) {
+    setState(() => isDraggingTabBar = false);
+    if (targetIndex != lastReportedIndex) {
+      lastReportedIndex = targetIndex;
+      widget.onIndexChanged(targetIndex);
+    }
+    if (targetIndex != tabController.index) {
+      tabController.animateTo(targetIndex);
+    } else if (tabController.offset.abs() > 0.001) {
+      snapStartOffset = tabController.offset;
+      snapController.forward(from: 0);
+    } else if (tabController.offset != 0) {
+      tabController.offset = 0;
+    }
+  }
+
+  Widget buildTabBarTrack(BuildContext context, BoxConstraints constraints) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final availableWidth = constraints.maxWidth;
-    final segmentWidth = availableWidth / widget.tabs.length;
 
     return MouseRegion(
-      cursor: isDraggingTabBar
-          ? SystemMouseCursors.grabbing
-          : SystemMouseCursors.grab,
+      cursor: isDraggingTabBar ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
       child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragStart: (details) =>
             handleTabBarDragStart(details, availableWidth),
@@ -228,88 +196,55 @@ class DraggableTabSectionState extends State<DraggableTabSection> {
             handleTabBarDragUpdate(details, availableWidth),
         onHorizontalDragEnd: handleTabBarDragEnd,
         onHorizontalDragCancel: handleTabBarDragCancel,
-        child: ListenableBuilder(
-          listenable: pageController,
-          builder: (listenableContext, child) {
-            final pagePosition = currentPagePosition();
-            return SizedBox(
-              height: 36,
-              child: Stack(
-                children: [
-                  Positioned(
-                    key: const ValueKey('draggable-tab-indicator'),
-                    left: pagePosition * segmentWidth,
-                    top: 0,
-                    bottom: 0,
-                    width: segmentWidth,
-                    child: AnimatedContainer(
-                      duration: AppMotion.shortDuration,
-                      curve: AppMotion.curve,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: colorScheme.primary.withValues(
-                            alpha: isDraggingTabBar ? 0.55 : 0.25,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      for (var tabIndex = 0;
-                          tabIndex < widget.tabs.length;
-                          tabIndex++)
-                        Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => handleTabTapped(tabIndex),
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                child: Text(
-                                  widget.tabs[tabIndex],
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelLarge?.copyWith(
-                                    color: Color.lerp(
-                                      colorScheme.onSurfaceVariant,
-                                      colorScheme.onPrimaryContainer,
-                                      1.0 -
-                                          (pagePosition - tabIndex)
-                                              .abs()
-                                              .clamp(0.0, 1.0),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+        child: SizedBox(
+          height: 36,
+          child: TabBar(
+            controller: tabController,
+            dividerHeight: 0,
+            indicatorSize: TabBarIndicatorSize.tab,
+            splashBorderRadius: BorderRadius.circular(10),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+            labelColor: colorScheme.onPrimaryContainer,
+            unselectedLabelColor: colorScheme.onSurfaceVariant,
+            labelStyle: theme.textTheme.labelLarge,
+            indicator: BoxDecoration(
+              color: colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: AppElevation.shadowFor(
+                theme.brightness,
+                elevation: isDraggingTabBar
+                    ? AppElevation.prominent
+                    : AppElevation.subtle,
               ),
-            );
-          },
+            ),
+            tabs: [
+              for (final label in widget.tabs)
+                Tab(
+                  height: 36,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget buildTabBarContainer(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final trackColor = theme.brightness == Brightness.dark
+        ? colorScheme.surfaceContainerHigh
+        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.65);
     final pillContainer = Container(
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
+        color: trackColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-        ),
       ),
       padding: const EdgeInsets.all(4),
       child: LayoutBuilder(builder: buildTabBarTrack),
@@ -319,7 +254,7 @@ class DraggableTabSectionState extends State<DraggableTabSection> {
       return pillContainer;
     }
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: widget.tabBarMaxWidth!),
         child: pillContainer,
@@ -338,16 +273,10 @@ class DraggableTabSectionState extends State<DraggableTabSection> {
         ),
         SizedBox(height: widget.headerSpacing),
         Expanded(
-          child: ScrollConfiguration(
-            behavior: const DraggableTabScrollBehavior(),
-            child: PageView(
-              controller: pageController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              onPageChanged: handlePageChanged,
-              children: widget.pages,
-            ),
+          child: TabBarView(
+            controller: tabController,
+            physics: const NeverScrollableScrollPhysics(),
+            children: widget.pages,
           ),
         ),
       ],

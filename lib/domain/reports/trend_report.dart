@@ -68,7 +68,7 @@ abstract final class TrendReportBuilder {
           if (belongsToCategory(
             item.categoryID,
             filterCategoryID,
-            ledger.categoriesByID,
+            ledger.allCategoriesByID,
           )) {
             matchedTotalRp += item.amountRp;
           }
@@ -77,7 +77,7 @@ abstract final class TrendReportBuilder {
           if (belongsToCategory(
             item.categoryID,
             filterCategoryID,
-            ledger.categoriesByID,
+            ledger.allCategoriesByID,
           )) {
             matchedTotalRp += item.amountRp;
           }

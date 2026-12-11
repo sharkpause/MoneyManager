@@ -29,10 +29,25 @@ class SyncViewModel extends ChangeNotifier {
   bool hasOAuthCredentials = false;
   bool showOAuthSettings = false;
   String configuredClientID = '';
+  String configuredClientSecret = '';
   int? lastDriveSyncAtMilliseconds;
   MergeSummary? lastMergeSummary;
   String? statusMessage;
   String? errorMessage;
+
+  Future<void> runBusyAction(Future<void> Function() action) async {
+    if (isBusy) return;
+    isBusy = true;
+    statusMessage = null;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await action();
+    } finally {
+      isBusy = false;
+      notifyListeners();
+    }
+  }
 
   Future<void> loadSyncStatus() async {
     final signedIn = await googleDriveSyncService.isSignedIn();
@@ -42,6 +57,7 @@ class SyncViewModel extends ChangeNotifier {
     isDriveSignedIn = signedIn;
     lastDriveSyncAtMilliseconds = lastSync;
     configuredClientID = credentials.clientID;
+    configuredClientSecret = credentials.clientSecret;
     hasOAuthCredentials = credentials.isConfigured;
     notifyListeners();
   }
@@ -72,49 +88,35 @@ class SyncViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> exportSnapshot() async {
-    if (isBusy) return;
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    final result =
-        await databaseFileService.exportSnapshotToUserChosenLocation();
-    isBusy = false;
-    switch (result) {
-      case Ok<String?>(value: final exportedPath):
-        statusMessage = exportedPath == null
-            ? 'Export cancelled.'
-            : 'Exported snapshot to $exportedPath';
-      case Err<String?>(message: final message):
-        errorMessage = message;
-    }
-    notifyListeners();
+  Future<void> exportSnapshot() {
+    return runBusyAction(() async {
+      final result =
+          await databaseFileService.exportSnapshotToUserChosenLocation();
+      switch (result) {
+        case Ok<String?>(value: final exportedPath):
+          statusMessage = exportedPath == null
+              ? 'Export cancelled.'
+              : 'Exported snapshot to $exportedPath';
+        case Err<String?>(message: final message):
+          errorMessage = message;
+      }
+    });
   }
 
-  Future<void> pickAndMergeFile() async {
-    if (isBusy) return;
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    final pickResult = await databaseFileService.pickDatabaseFileForMerge();
-    switch (pickResult) {
-      case Ok<File?>(value: final selectedFile):
-        if (selectedFile == null) {
-          isBusy = false;
-          statusMessage = 'Import cancelled.';
-          notifyListeners();
-          return;
-        }
-        await applyMergeFromFile(selectedFile);
-      case Err<File?>(message: final message):
-        isBusy = false;
-        errorMessage = message;
-        notifyListeners();
-    }
+  Future<void> pickAndMergeFile() {
+    return runBusyAction(() async {
+      final pickResult = await databaseFileService.pickDatabaseFileForMerge();
+      switch (pickResult) {
+        case Ok<File?>(value: final selectedFile):
+          if (selectedFile == null) {
+            statusMessage = 'Import cancelled.';
+            return;
+          }
+          await applyMergeFromFile(selectedFile);
+        case Err<File?>(message: final message):
+          errorMessage = message;
+      }
+    });
   }
 
   Future<void> mergeDroppedFilePaths(List<String> filePaths) async {
@@ -123,18 +125,11 @@ class SyncViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
-
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    await applyMergeFromFile(File(filePaths.first));
+    await runBusyAction(() => applyMergeFromFile(File(filePaths.first)));
   }
 
   Future<void> applyMergeFromFile(File file) async {
     final mergeResult = await databaseMerger.mergeFromFile(file);
-    isBusy = false;
     switch (mergeResult) {
       case Ok<MergeSummary>(value: final summary):
         lastMergeSummary = summary;
@@ -143,62 +138,43 @@ class SyncViewModel extends ChangeNotifier {
       case Err<MergeSummary>(message: final message):
         errorMessage = message;
     }
-    notifyListeners();
   }
 
-  Future<void> connectGoogleDrive() async {
-    if (isBusy) return;
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    final signInResult = await googleDriveSyncService.signInInteractive();
-    isBusy = false;
-    switch (signInResult) {
-      case Ok<void>():
-        await loadSyncStatus();
-        statusMessage = 'Connected to Google Drive.';
-      case Err<void>(message: final message):
-        errorMessage = message;
-        notifyListeners();
-    }
+  Future<void> connectGoogleDrive() {
+    return runBusyAction(() async {
+      final signInResult = await googleDriveSyncService.signInInteractive();
+      switch (signInResult) {
+        case Ok<void>():
+          await loadSyncStatus();
+          statusMessage = 'Connected to Google Drive.';
+        case Err<void>(message: final message):
+          errorMessage = message;
+      }
+    });
   }
 
-  Future<void> syncGoogleDrive() async {
-    if (isBusy) return;
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    final syncResult = await googleDriveSyncService.syncTwoWay();
-    isBusy = false;
-    switch (syncResult) {
-      case Ok<DriveSyncSummary>(value: final summary):
-        lastMergeSummary = summary.mergeSummary;
-        lastDriveSyncAtMilliseconds = summary.syncedAtMilliseconds;
-        final mergedRows = summary.mergeSummary?.totalRowsApplied ?? 0;
-        statusMessage = summary.downloadedRemote
-            ? 'Drive sync complete ($mergedRows remote updates merged, ${summary.uploadedBytes} bytes uploaded).'
-            : 'Drive sync complete (uploaded initial ${summary.uploadedBytes} byte snapshot).';
-      case Err<DriveSyncSummary>(message: final message):
-        errorMessage = message;
-    }
-    notifyListeners();
+  Future<void> syncGoogleDrive() {
+    return runBusyAction(() async {
+      final syncResult = await googleDriveSyncService.syncTwoWay();
+      switch (syncResult) {
+        case Ok<DriveSyncSummary>(value: final summary):
+          lastMergeSummary = summary.mergeSummary;
+          lastDriveSyncAtMilliseconds = summary.syncedAtMilliseconds;
+          final mergedRows = summary.mergeSummary?.totalRowsApplied ?? 0;
+          statusMessage = summary.downloadedRemote
+              ? 'Drive sync complete ($mergedRows remote updates merged, ${summary.uploadedBytes} bytes uploaded).'
+              : 'Drive sync complete (uploaded initial ${summary.uploadedBytes} byte snapshot).';
+        case Err<DriveSyncSummary>(message: final message):
+          errorMessage = message;
+      }
+    });
   }
 
-  Future<void> disconnectGoogleDrive() async {
-    if (isBusy) return;
-    isBusy = true;
-    statusMessage = null;
-    errorMessage = null;
-    notifyListeners();
-
-    await googleDriveSyncService.disconnect();
-    isBusy = false;
-    await loadSyncStatus();
-    statusMessage = 'Disconnected from Google Drive.';
-    notifyListeners();
+  Future<void> disconnectGoogleDrive() {
+    return runBusyAction(() async {
+      await googleDriveSyncService.disconnect();
+      await loadSyncStatus();
+      statusMessage = 'Disconnected from Google Drive.';
+    });
   }
 }

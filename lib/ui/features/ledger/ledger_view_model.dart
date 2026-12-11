@@ -22,6 +22,24 @@ enum LedgerSection {
   categories,
 }
 
+class CategoryDeleteImpact {
+  const CategoryDeleteImpact({
+    required this.directSubcategoryCount,
+    required this.totalDescendantCount,
+    required this.directEventCount,
+    required this.subtreeEventCount,
+    required this.assetAndObligationCount,
+    required this.parentCategoryName,
+  });
+
+  final int directSubcategoryCount;
+  final int totalDescendantCount;
+  final int directEventCount;
+  final int subtreeEventCount;
+  final int assetAndObligationCount;
+  final String? parentCategoryName;
+}
+
 class LedgerViewModel extends ChangeNotifier {
   LedgerViewModel({
     required this.ledgerRepository,
@@ -54,7 +72,7 @@ class LedgerViewModel extends ChangeNotifier {
   OpenObligationsReport obligationsReport =
       OpenObligationsReportBuilder.build(LedgerData.empty());
   List<FinancialEvent> filteredEvents = const [];
-  List<({Category category, int depth})> flattenedCategoryTree = const [];
+  Map<String, String> categoryPathLabelsByID = const {};
 
   FinancialEvent? get selectedEvent =>
       selectedEventID == null ? null : ledger.eventsByID[selectedEventID!];
@@ -72,7 +90,7 @@ class LedgerViewModel extends ChangeNotifier {
       updatedLedger,
       includeClosed: true,
     );
-    flattenedCategoryTree = buildFlattenedCategories(updatedLedger.categories);
+    categoryPathLabelsByID = buildCategoryPathCache(updatedLedger);
     if (selectedEventID != null &&
         !updatedLedger.eventsByID.containsKey(selectedEventID)) {
       selectedEventID = null;
@@ -157,18 +175,31 @@ class LedgerViewModel extends ChangeNotifier {
         .toList(growable: false);
   }
 
+  Map<String, String> buildCategoryPathCache(LedgerData targetLedger) {
+    final cache = <String, String>{};
+    final allCategories = [
+      ...targetLedger.deletedCategories,
+      ...targetLedger.categories,
+    ];
+    for (final category in allCategories) {
+      final segments = <String>[];
+      final visitedIDs = <String>{};
+      Category? cursor = category;
+      while (cursor != null && visitedIDs.add(cursor.id)) {
+        segments.add(cursor.name);
+        final parentID = cursor.parentID;
+        cursor =
+            parentID == null ? null : targetLedger.allCategoriesByID[parentID];
+      }
+      cache[category.id] =
+          segments.isEmpty ? 'Unknown category' : segments.reversed.join(' → ');
+    }
+    return Map.unmodifiable(cache);
+  }
+
   String categoryPathLabel(String? categoryID) {
     if (categoryID == null) return 'Uncategorized';
-    final segments = <String>[];
-    final visitedIDs = <String>{};
-    var cursor = ledger.categoriesByID[categoryID];
-    while (cursor != null && visitedIDs.add(cursor.id)) {
-      segments.add(cursor.name);
-      final parentID = cursor.parentID;
-      cursor = parentID == null ? null : ledger.categoriesByID[parentID];
-    }
-    if (segments.isEmpty) return 'Unknown category';
-    return segments.reversed.join(' → ');
+    return categoryPathLabelsByID[categoryID] ?? 'Unknown category';
   }
 
   String assetName(String? assetID) {
@@ -286,6 +317,81 @@ class LedgerViewModel extends ChangeNotifier {
     );
   }
 
+  CategoryDeleteImpact inspectCategoryDeleteImpact(String categoryID) {
+    final targetCategory = ledger.categoriesByID[categoryID];
+    final childrenByParent = <String, List<Category>>{};
+    for (final category in ledger.categories) {
+      final parentID = category.parentID;
+      if (parentID != null) {
+        childrenByParent.putIfAbsent(parentID, () => []).add(category);
+      }
+    }
+
+    final directSubcategories = childrenByParent[categoryID] ?? const [];
+    final subtreeCategoryIDs = <String>{categoryID};
+    final traversalQueue = <String>[categoryID];
+    while (traversalQueue.isNotEmpty) {
+      final currentID = traversalQueue.removeLast();
+      final childCategories = childrenByParent[currentID];
+      if (childCategories == null) continue;
+      for (final childCategory in childCategories) {
+        if (subtreeCategoryIDs.add(childCategory.id)) {
+          traversalQueue.add(childCategory.id);
+        }
+      }
+    }
+
+    var directEventCount = 0;
+    var subtreeEventCount = 0;
+    for (final event in ledger.events) {
+      if (event.categoryID == categoryID) {
+        directEventCount++;
+      }
+      if (event.categoryID != null &&
+          subtreeCategoryIDs.contains(event.categoryID)) {
+        subtreeEventCount++;
+      }
+    }
+
+    var assetAndObligationCount = 0;
+    for (final asset in ledger.assets) {
+      if (asset.categoryID != null &&
+          subtreeCategoryIDs.contains(asset.categoryID)) {
+        assetAndObligationCount++;
+      }
+    }
+    for (final obligation in ledger.obligations) {
+      if (obligation.categoryID != null &&
+          subtreeCategoryIDs.contains(obligation.categoryID)) {
+        assetAndObligationCount++;
+      }
+    }
+
+    final parentID = targetCategory?.parentID;
+    final parentCategoryName =
+        parentID == null ? null : ledger.categoriesByID[parentID]?.name;
+
+    return CategoryDeleteImpact(
+      directSubcategoryCount: directSubcategories.length,
+      totalDescendantCount: subtreeCategoryIDs.length - 1,
+      directEventCount: directEventCount,
+      subtreeEventCount: subtreeEventCount,
+      assetAndObligationCount: assetAndObligationCount,
+      parentCategoryName: parentCategoryName,
+    );
+  }
+
+  Future<Result<void>> deleteCategory(
+    String categoryID, {
+    bool deleteSubcategories = false,
+  }) {
+    return ledgerRepository.softDeleteCategory(
+      categoryID,
+      deleteSubcategories: deleteSubcategories,
+      deletedAtMilliseconds: clockMilliseconds(),
+    );
+  }
+
   Future<Result<JournalEntry>> addJournalEntry({
     required String content,
     String? eventID,
@@ -312,37 +418,6 @@ class LedgerViewModel extends ChangeNotifier {
       entryID,
       deletedAtMilliseconds: clockMilliseconds(),
     );
-  }
-
-  static List<({Category category, int depth})> buildFlattenedCategories(
-    List<Category> categories,
-  ) {
-    final childrenByParentID = <String?, List<Category>>{};
-    for (final category in categories) {
-      childrenByParentID.putIfAbsent(category.parentID, () => []).add(category);
-    }
-
-    final flattened = <({Category category, int depth})>[];
-    final visitedIDs = <String>{};
-
-    void visitBranch(String? parentID, int depth) {
-      final children = childrenByParentID[parentID];
-      if (children == null) return;
-      for (final child in children) {
-        if (!visitedIDs.add(child.id)) continue;
-        flattened.add((category: child, depth: depth));
-        visitBranch(child.id, depth + 1);
-      }
-    }
-
-    visitBranch(null, 0);
-    // Append any categories whose parent was deleted or archived out of the active map.
-    for (final category in categories) {
-      if (visitedIDs.add(category.id)) {
-        flattened.add((category: category, depth: 0));
-      }
-    }
-    return List.unmodifiable(flattened);
   }
 
   @override

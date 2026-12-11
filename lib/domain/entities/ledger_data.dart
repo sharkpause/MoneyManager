@@ -7,11 +7,13 @@ import 'obligation.dart';
 class LedgerData {
   LedgerData({
     required List<Category> categories,
+    List<Category> deletedCategories = const [],
     required List<Asset> assets,
     required List<Obligation> obligations,
     required List<FinancialEvent> events,
     required List<JournalEntry> journalEntries,
   })  : categories = List.unmodifiable(categories),
+        deletedCategories = List.unmodifiable(deletedCategories),
         assets = List.unmodifiable(assets),
         obligations = List.unmodifiable(obligations),
         events = List.unmodifiable(events),
@@ -19,18 +21,26 @@ class LedgerData {
 
   LedgerData.empty()
       : categories = const [],
+        deletedCategories = const [],
         assets = const [],
         obligations = const [],
         events = const [],
         journalEntries = const [];
 
   final List<Category> categories;
+  final List<Category> deletedCategories;
   final List<Asset> assets;
   final List<Obligation> obligations;
   final List<FinancialEvent> events;
   final List<JournalEntry> journalEntries;
 
   late final Map<String, Category> categoriesByID = Map.unmodifiable({
+    for (final category in categories) category.id: category,
+  });
+
+  // Includes soft-deleted categories so historical reports and event labels keep their original taxonomy.
+  late final Map<String, Category> allCategoriesByID = Map.unmodifiable({
+    for (final category in deletedCategories) category.id: category,
     for (final category in categories) category.id: category,
   });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../domain/entities/financial_event.dart';
 import '../../core/widgets/draggable_tab_section.dart';
@@ -15,6 +16,14 @@ class LedgerCompactView extends StatelessWidget {
 
   void handleTabIndexChanged(int index) {
     viewModel.selectSection(LedgerSection.values[index]);
+  }
+
+  Future<void> handleEventLongPressed(
+    BuildContext context,
+    FinancialEvent event,
+  ) async {
+    HapticFeedback.mediumImpact();
+    await openEventDetailSheet(context, event);
   }
 
   Future<void> openEventDetailSheet(
@@ -71,12 +80,12 @@ class LedgerCompactView extends StatelessWidget {
       selectedIndex: viewModel.activeSection.index,
       onIndexChanged: handleTabIndexChanged,
       pages: [
-        wrapCompactPage(
-          EventsListPane(
-            viewModel: viewModel,
-            onEventTapped: (event) => openEventDetailSheet(context, event),
-          ),
-          const ValueKey('ledger-compact-events'),
+        EventsListPane(
+          key: const ValueKey('ledger-compact-events'),
+          viewModel: viewModel,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          onEventTapped: (event) => openEventDetailSheet(context, event),
+          onEventLongPressed: (event) => handleEventLongPressed(context, event),
         ),
         wrapCompactPage(
           AssetsManagementPane(viewModel: viewModel),
@@ -86,9 +95,10 @@ class LedgerCompactView extends StatelessWidget {
           ObligationsManagementPane(viewModel: viewModel),
           const ValueKey('ledger-compact-obligations'),
         ),
-        wrapCompactPage(
-          CategoriesManagementPane(viewModel: viewModel),
-          const ValueKey('ledger-compact-categories'),
+        CategoriesManagementPane(
+          key: const ValueKey('ledger-compact-categories'),
+          viewModel: viewModel,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         ),
       ],
     );

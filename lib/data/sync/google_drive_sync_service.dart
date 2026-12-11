@@ -29,24 +29,7 @@ class DriveSyncSummary {
   final bool downloadedRemote;
 }
 
-abstract class DriveRemoteStorage {
-  Future<Uint8List?> downloadSyncSnapshot();
-
-  Future<void> uploadSyncSnapshot(Uint8List bytes);
-
-  Future<void> close();
-}
-
-typedef DriveRemoteStorageFactory = Future<DriveRemoteStorage> Function(
-  OAuthCredentials credentials,
-  String refreshToken,
-);
-
-typedef InteractiveSignInHandler = Future<String> Function(
-  OAuthCredentials credentials,
-);
-
-class GoogleDriveRemoteStorage implements DriveRemoteStorage {
+class GoogleDriveRemoteStorage {
   GoogleDriveRemoteStorage({
     required this.authClient,
     required this.driveAPI,
@@ -72,7 +55,6 @@ class GoogleDriveRemoteStorage implements DriveRemoteStorage {
     return files.first.id;
   }
 
-  @override
   Future<Uint8List?> downloadSyncSnapshot() async {
     final remoteFileID = await findSyncFileID();
     if (remoteFileID == null) {
@@ -94,7 +76,6 @@ class GoogleDriveRemoteStorage implements DriveRemoteStorage {
     return bytesBuilder.takeBytes();
   }
 
-  @override
   Future<void> uploadSyncSnapshot(Uint8List bytes) async {
     final media = drive.Media(Stream.value(bytes), bytes.length);
     final existingFileID = await findSyncFileID();
@@ -114,7 +95,6 @@ class GoogleDriveRemoteStorage implements DriveRemoteStorage {
     );
   }
 
-  @override
   Future<void> close() async {
     authClient.close();
   }
@@ -127,18 +107,20 @@ class GoogleDriveSyncService {
     required this.ledgerRepository,
     required this.tokenStore,
     required this.configResolver,
-    DriveRemoteStorageFactory? remoteStorageFactory,
-    InteractiveSignInHandler? interactiveSignInHandler,
+    Future<GoogleDriveRemoteStorage> Function(
+      OAuthCredentials credentials,
+      String refreshToken,
+    )?
+    remoteStorageFactory,
+    Future<String> Function(OAuthCredentials credentials)?
+    interactiveSignInHandler,
     Future<Directory> Function()? tempDirectoryProvider,
     int Function()? clockMilliseconds,
-  })  : remoteStorageFactory =
-            remoteStorageFactory ?? defaultRemoteStorageFactory,
-        interactiveSignInHandler =
-            interactiveSignInHandler ?? defaultInteractiveSignIn,
-        tempDirectoryProvider =
-            tempDirectoryProvider ?? getTemporaryDirectory,
-        clockMilliseconds =
-            clockMilliseconds ?? defaultClockMilliseconds;
+  }) : remoteStorageFactory = remoteStorageFactory ?? defaultRemoteStorageFactory,
+       interactiveSignInHandler =
+           interactiveSignInHandler ?? defaultInteractiveSignIn,
+       tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory,
+       clockMilliseconds = clockMilliseconds ?? defaultClockMilliseconds;
 
   static const String lastSyncMetaKey = 'last_drive_sync_at';
   static const List<String> scopes = [drive.DriveApi.driveAppdataScope];
@@ -148,14 +130,19 @@ class GoogleDriveSyncService {
   final LedgerRepository ledgerRepository;
   final OAuthTokenStore tokenStore;
   final OAuthConfigResolver configResolver;
-  final DriveRemoteStorageFactory remoteStorageFactory;
-  final InteractiveSignInHandler interactiveSignInHandler;
+  final Future<GoogleDriveRemoteStorage> Function(
+    OAuthCredentials credentials,
+    String refreshToken,
+  )
+  remoteStorageFactory;
+  final Future<String> Function(OAuthCredentials credentials)
+  interactiveSignInHandler;
   final Future<Directory> Function() tempDirectoryProvider;
   final int Function() clockMilliseconds;
 
   static int defaultClockMilliseconds() => DateTime.now().millisecondsSinceEpoch;
 
-  static Future<DriveRemoteStorage> defaultRemoteStorageFactory(
+  static Future<GoogleDriveRemoteStorage> defaultRemoteStorageFactory(
     OAuthCredentials credentials,
     String refreshToken,
   ) async {
@@ -204,12 +191,22 @@ class GoogleDriveSyncService {
       return refreshToken;
     } finally {
       authClient.close();
+      if (Platform.isAndroid || Platform.isIOS) {
+        try {
+          await closeInAppWebView();
+        } catch (error) {
+          // Ignore if no in-app browser session is active.
+        }
+      }
     }
   }
 
   static void launchConsentBrowser(String consentURL) {
     final parsedURI = Uri.parse(consentURL);
-    launchUrl(parsedURI, mode: LaunchMode.externalApplication);
+    final launchMode = Platform.isAndroid || Platform.isIOS
+        ? LaunchMode.inAppBrowserView
+        : LaunchMode.externalApplication;
+    launchUrl(parsedURI, mode: launchMode);
   }
 
   Future<bool> isSignedIn() async {
@@ -257,7 +254,7 @@ class GoogleDriveSyncService {
       return const Err('Not connected to Google Drive yet.');
     }
 
-    DriveRemoteStorage? remoteStorage;
+    GoogleDriveRemoteStorage? remoteStorage;
     File? remoteTempFile;
     File? uploadTempFile;
 

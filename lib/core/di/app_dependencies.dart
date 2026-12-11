@@ -43,10 +43,11 @@ class AppDependencies {
   }) {
     final ledgerRepository = DriftLedgerRepository(database);
     final databaseMerger = DatabaseMerger(database);
-    final databaseFileService = FileSelectorDatabaseFileService(database);
-    final oauthTokenStore = useLocalMetaTokenStore
-        ? LocalMetaOAuthTokenStore(ledgerRepository)
-        : PlatformOAuthTokenStore(ledgerRepository);
+    final databaseFileService = DatabaseFileService(database);
+    final oauthTokenStore = OAuthTokenStore(
+      ledgerRepository,
+      useLocalMetaOnly: useLocalMetaTokenStore,
+    );
     final oauthConfigResolver = OAuthConfigResolver(ledgerRepository);
     final googleDriveSyncService = GoogleDriveSyncService(
       database: database,

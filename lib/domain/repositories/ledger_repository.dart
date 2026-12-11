@@ -15,22 +15,13 @@ abstract class LedgerRepository {
 
   Future<Result<void>> softDeleteCategory(
     String id, {
+    bool deleteSubcategories = false,
     int? deletedAtMilliseconds,
   });
 
   Future<Result<Asset>> saveAsset(Asset asset);
 
-  Future<Result<void>> softDeleteAsset(
-    String id, {
-    int? deletedAtMilliseconds,
-  });
-
   Future<Result<Obligation>> saveObligation(Obligation obligation);
-
-  Future<Result<void>> softDeleteObligation(
-    String id, {
-    int? deletedAtMilliseconds,
-  });
 
   Future<Result<FinancialEvent>> saveEvent(FinancialEvent event);
 

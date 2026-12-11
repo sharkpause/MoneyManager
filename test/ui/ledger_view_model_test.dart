@@ -6,6 +6,8 @@ import 'package:money_manager/domain/entities/asset.dart';
 import 'package:money_manager/domain/entities/category.dart';
 import 'package:money_manager/domain/entities/financial_event.dart';
 import 'package:money_manager/domain/entities/obligation.dart';
+import 'package:money_manager/domain/reports/period_flow_report.dart';
+import 'package:money_manager/domain/reports/period_resolver.dart';
 import 'package:money_manager/ui/features/ledger/ledger_view_model.dart';
 
 void main() {
@@ -63,8 +65,6 @@ void main() {
     expect(await viewModel.saveObligation(phoneDebt), isA<Ok<Obligation>>());
     await pumpEventQueue();
 
-    expect(viewModel.flattenedCategoryTree.length, 2);
-    expect(viewModel.flattenedCategoryTree[1].depth, 1);
     expect(viewModel.categoryPathLabel('cat-coffee'), 'Food → Coffee');
 
     const coffeeExpense = FinancialEvent(
@@ -134,5 +134,182 @@ void main() {
     expect(await viewModel.deleteEvent('evt-adj'), isA<Ok<void>>());
     await pumpEventQueue();
     expect(viewModel.snapshot.assetBalancesRp['acc-bca'], 1960000);
+  });
+
+  test('deleteCategory promotes subcategories while preserving historical event reports',
+      () async {
+    final dependencies = AppDependencies.inMemory();
+    addTearDown(dependencies.dispose);
+
+    var currentTick = 2000;
+    final viewModel = LedgerViewModel(
+      ledgerRepository: dependencies.ledgerRepository,
+      clockMilliseconds: () => currentTick++,
+    );
+    addTearDown(viewModel.dispose);
+    await pumpEventQueue();
+
+    const account = Asset(
+      id: 'acc-main',
+      name: 'BCA',
+      type: AssetType.account,
+      initialBalanceRp: 500000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const parentCategory = Category(
+      id: 'cat-food',
+      name: 'Food',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const childCategory = Category(
+      id: 'cat-coffee',
+      name: 'Coffee',
+      parentID: 'cat-food',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const parentExpense = FinancialEvent(
+      id: 'evt-lunch',
+      type: EventType.expense,
+      amountRp: 50000,
+      occurredAt: 1704110400000,
+      title: 'Lunch',
+      fromAssetID: 'acc-main',
+      categoryID: 'cat-food',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const childExpense = FinancialEvent(
+      id: 'evt-latte',
+      type: EventType.expense,
+      amountRp: 35000,
+      occurredAt: 1704196800000,
+      title: 'Latte',
+      fromAssetID: 'acc-main',
+      categoryID: 'cat-coffee',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+
+    await viewModel.saveAsset(account);
+    await viewModel.saveCategory(parentCategory);
+    await viewModel.saveCategory(childCategory);
+    await viewModel.saveEvent(parentExpense);
+    await viewModel.saveEvent(childExpense);
+    await pumpEventQueue();
+
+    final impact = viewModel.inspectCategoryDeleteImpact('cat-food');
+    expect(impact.directSubcategoryCount, 1);
+    expect(impact.totalDescendantCount, 1);
+    expect(impact.directEventCount, 1);
+    expect(impact.subtreeEventCount, 2);
+
+    expect(
+      await viewModel.deleteCategory('cat-food', deleteSubcategories: false),
+      isA<Ok<void>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.ledger.categoriesByID.containsKey('cat-food'), isFalse);
+    expect(viewModel.ledger.deletedCategories.map((item) => item.id), ['cat-food']);
+    expect(viewModel.ledger.categoriesByID['cat-coffee']?.parentID, isNull);
+    expect(viewModel.categoryPathLabel('cat-food'), 'Food');
+    expect(viewModel.categoryPathLabel('cat-coffee'), 'Coffee');
+
+    final report = PeriodFlowReportBuilder.build(
+      viewModel.ledger,
+      DateRange.month(2024, 1),
+    );
+    expect(report.totalOutflowsRp, 85000);
+    expect(report.outflowSlices.length, 2);
+    expect(
+      report.outflowSlices.map((slice) => slice.name).toSet(),
+      {'Food', 'Coffee'},
+    );
+  });
+
+  test('deleteCategory cascade deletes subtree while keeping report drill hierarchy',
+      () async {
+    final dependencies = AppDependencies.inMemory();
+    addTearDown(dependencies.dispose);
+
+    var currentTick = 3000;
+    final viewModel = LedgerViewModel(
+      ledgerRepository: dependencies.ledgerRepository,
+      clockMilliseconds: () => currentTick++,
+    );
+    addTearDown(viewModel.dispose);
+    await pumpEventQueue();
+
+    const account = Asset(
+      id: 'acc-main',
+      name: 'BCA',
+      type: AssetType.account,
+      initialBalanceRp: 500000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const parentCategory = Category(
+      id: 'cat-food',
+      name: 'Food',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const childCategory = Category(
+      id: 'cat-coffee',
+      name: 'Coffee',
+      parentID: 'cat-food',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const childExpense = FinancialEvent(
+      id: 'evt-latte',
+      type: EventType.expense,
+      amountRp: 35000,
+      occurredAt: 1704196800000,
+      title: 'Latte',
+      fromAssetID: 'acc-main',
+      categoryID: 'cat-coffee',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+
+    await viewModel.saveAsset(account);
+    await viewModel.saveCategory(parentCategory);
+    await viewModel.saveCategory(childCategory);
+    await viewModel.saveEvent(childExpense);
+    await pumpEventQueue();
+
+    expect(
+      await viewModel.deleteCategory('cat-food', deleteSubcategories: true),
+      isA<Ok<void>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.ledger.categories, isEmpty);
+    expect(
+      viewModel.ledger.deletedCategories.map((item) => item.id).toSet(),
+      {'cat-food', 'cat-coffee'},
+    );
+    expect(viewModel.categoryPathLabel('cat-coffee'), 'Food → Coffee');
+
+    final monthRange = DateRange.month(2024, 1);
+    final rootReport = PeriodFlowReportBuilder.build(
+      viewModel.ledger,
+      monthRange,
+    );
+    expect(rootReport.totalOutflowsRp, 35000);
+    expect(rootReport.outflowSlices.single.name, 'Food');
+    expect(rootReport.outflowSlices.single.hasChildren, isTrue);
+
+    final drilledReport = PeriodFlowReportBuilder.build(
+      viewModel.ledger,
+      monthRange,
+      drillOutflowCategoryID: 'cat-food',
+    );
+    expect(drilledReport.outflowSlices.single.name, 'Coffee');
+    expect(drilledReport.outflowSlices.single.amountRp, 35000);
   });
 }

@@ -6,7 +6,9 @@ import '../../../core/result/result.dart';
 import '../../../domain/entities/asset.dart';
 import '../../../domain/entities/financial_event.dart';
 import '../../../domain/entities/obligation.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/event_presentation.dart';
+import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'ledger_view_model.dart';
@@ -55,8 +57,7 @@ class EventFormDialogState extends State<EventFormDialog> {
     selectedDate = existing != null
         ? DateTime.fromMillisecondsSinceEpoch(existing.occurredAt)
         : DateTime.now();
-    adjustmentIsIncrease =
-        existing != null ? existing.toAssetID != null : true;
+    adjustmentIsIncrease = existing != null ? existing.toAssetID != null : true;
     fromAssetID = existing?.fromAssetID;
     toAssetID = existing?.toAssetID;
     obligationID = existing?.obligationID ?? widget.initialObligationID;
@@ -80,96 +81,87 @@ class EventFormDialogState extends State<EventFormDialog> {
   }
 
   bool get needsFromAsset => switch (selectedType) {
-        EventType.expense ||
-        EventType.transfer ||
-        EventType.investmentPurchase ||
-        EventType.investmentSale ||
-        EventType.temporaryExpense ||
-        EventType.debtPayment ||
-        EventType.assetDepreciation =>
-          true,
-        EventType.adjustment => !adjustmentIsIncrease,
-        _ => false,
-      };
+    EventType.expense ||
+    EventType.transfer ||
+    EventType.investmentPurchase ||
+    EventType.investmentSale ||
+    EventType.temporaryExpense ||
+    EventType.debtPayment ||
+    EventType.assetDepreciation => true,
+    EventType.adjustment => !adjustmentIsIncrease,
+    _ => false,
+  };
 
   bool get needsToAsset => switch (selectedType) {
-        EventType.income ||
-        EventType.transfer ||
-        EventType.investmentPurchase ||
-        EventType.investmentSale ||
-        EventType.reimbursement ||
-        EventType.refund ||
-        EventType.assetAppreciation =>
-          true,
-        EventType.adjustment => adjustmentIsIncrease,
-        _ => false,
-      };
+    EventType.income ||
+    EventType.transfer ||
+    EventType.investmentPurchase ||
+    EventType.investmentSale ||
+    EventType.reimbursement ||
+    EventType.refund ||
+    EventType.assetAppreciation => true,
+    EventType.adjustment => adjustmentIsIncrease,
+    _ => false,
+  };
 
   AssetType? get expectedFromAssetType => switch (selectedType) {
-        EventType.investmentSale || EventType.assetDepreciation =>
-          AssetType.investment,
-        EventType.adjustment => null,
-        _ => AssetType.account,
-      };
+    EventType.investmentSale || EventType.assetDepreciation => AssetType.investment,
+    EventType.adjustment => null,
+    _ => AssetType.account,
+  };
 
   AssetType? get expectedToAssetType => switch (selectedType) {
-        EventType.investmentPurchase || EventType.assetAppreciation =>
-          AssetType.investment,
-        EventType.adjustment => null,
-        _ => AssetType.account,
-      };
+    EventType.investmentPurchase || EventType.assetAppreciation => AssetType.investment,
+    EventType.adjustment => null,
+    _ => AssetType.account,
+  };
 
   ObligationDirection? get expectedObligationDirection => switch (selectedType) {
-        EventType.temporaryExpense ||
-        EventType.reimbursement ||
-        EventType.badDebt =>
-          ObligationDirection.owedToMe,
-        EventType.debtCreation || EventType.debtPayment =>
-          ObligationDirection.owedByMe,
-        _ => null,
-      };
+    EventType.temporaryExpense ||
+    EventType.reimbursement ||
+    EventType.badDebt => ObligationDirection.owedToMe,
+    EventType.debtCreation || EventType.debtPayment => ObligationDirection.owedByMe,
+    _ => null,
+  };
 
   bool get supportsCategory =>
-      selectedType != EventType.adjustment &&
-      selectedType != EventType.transfer;
+      selectedType != EventType.adjustment && selectedType != EventType.transfer;
 
   bool get requiresCategory => switch (selectedType) {
-        EventType.income ||
-        EventType.expense ||
-        EventType.badDebt ||
-        EventType.debtPayment =>
-          true,
-        _ => false,
-      };
+    EventType.income || EventType.expense || EventType.badDebt || EventType.debtPayment => true,
+    _ => false,
+  };
 
   bool get needsRelatedEvent => selectedType == EventType.refund;
 
   List<Asset> filteredAssets(AssetType? expectedType) {
-    return widget.viewModel.ledger.assets.where((asset) {
-      if (asset.isArchived) return false;
-      if (expectedType == null) return true;
-      return asset.type == expectedType;
-    }).toList(growable: false);
+    return widget.viewModel.ledger.assets
+        .where((asset) {
+          if (asset.isArchived) return false;
+          if (expectedType == null) return true;
+          return asset.type == expectedType;
+        })
+        .toList(growable: false);
   }
 
   List<Obligation> filteredObligations(ObligationDirection? direction) {
     if (direction == null) return const [];
     return widget.viewModel.ledger.obligations
-        .where((obligation) =>
-            !obligation.isClosed && obligation.direction == direction)
+        .where((obligation) => !obligation.isClosed && obligation.direction == direction)
         .toList(growable: false);
   }
 
   List<FinancialEvent> refundableEvents() {
     final excludingID = widget.existingEvent?.id;
-    return widget.viewModel.ledger.events.where((event) {
-      if (event.type != EventType.expense && event.type != EventType.badDebt) {
-        return false;
-      }
-      return widget.viewModel
-              .remainingRefundableRp(event.id, excludingEventID: excludingID) >
-          0;
-    }).toList(growable: false);
+    return widget.viewModel.ledger.events
+        .where((event) {
+          if (event.type != EventType.expense && event.type != EventType.badDebt) {
+            return false;
+          }
+          return widget.viewModel.remainingRefundableRp(event.id, excludingEventID: excludingID) >
+              0;
+        })
+        .toList(growable: false);
   }
 
   void handleTypeChanged(EventType? nextType) {
@@ -279,8 +271,7 @@ class EventFormDialogState extends State<EventFormDialog> {
 
     final result = await widget.viewModel.saveEvent(
       event,
-      initialJournalContent:
-          existing == null ? journalController.text : null,
+      initialJournalContent: existing == null ? journalController.text : null,
     );
 
     if (!mounted) return;
@@ -305,32 +296,22 @@ class EventFormDialogState extends State<EventFormDialog> {
         : 'Whole Rupiah integer (e.g. 50000)';
 
     final fromOptions = filteredAssets(expectedFromAssetType);
-    final safeFromAssetID =
-        fromOptions.any((asset) => asset.id == fromAssetID) ? fromAssetID : null;
+    final safeFromAssetID = fromOptions.any((asset) => asset.id == fromAssetID)
+        ? fromAssetID
+        : null;
 
     final toOptions = filteredAssets(expectedToAssetType);
-    final safeToAssetID =
-        toOptions.any((asset) => asset.id == toAssetID) ? toAssetID : null;
+    final safeToAssetID = toOptions.any((asset) => asset.id == toAssetID) ? toAssetID : null;
 
     final obligationOptions = filteredObligations(expectedObligationDirection);
-    final safeObligationID =
-        obligationOptions.any((item) => item.id == obligationID)
-            ? obligationID
-            : null;
-
-    final categoryOptions = widget.viewModel.flattenedCategoryTree
-        .where((entry) => !entry.category.isArchived)
-        .toList(growable: false);
-    final safeCategoryID =
-        categoryOptions.any((entry) => entry.category.id == categoryID)
-            ? categoryID
-            : null;
+    final safeObligationID = obligationOptions.any((item) => item.id == obligationID)
+        ? obligationID
+        : null;
 
     final refundTargets = refundableEvents();
-    final safeRelatedEventID =
-        refundTargets.any((event) => event.id == relatedEventID)
-            ? relatedEventID
-            : null;
+    final safeRelatedEventID = refundTargets.any((event) => event.id == relatedEventID)
+        ? relatedEventID
+        : null;
 
     final formattedDate =
         '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
@@ -347,6 +328,7 @@ class EventFormDialogState extends State<EventFormDialog> {
               DropdownButtonFormField<EventType>(
                 initialValue: selectedType,
                 isExpanded: true,
+                menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
                 decoration: const InputDecoration(labelText: 'Event Type'),
                 items: [
                   for (final eventType in EventType.values)
@@ -387,32 +369,21 @@ class EventFormDialogState extends State<EventFormDialog> {
                 controller: amountController,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  labelText: 'Amount (Rp)',
-                  helperText: amountHelperText,
-                ),
+                decoration: InputDecoration(labelText: 'Amount (Rp)', helperText: amountHelperText),
                 onTapOutside: KeyboardDismiss.onTapOutside,
                 onChanged: handleAmountChanged,
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: titleController,
-                      onTapOutside: KeyboardDismiss.onTapOutside,
-                      decoration: const InputDecoration(
-                        labelText: 'Title (Optional)',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: pickOccurredDate,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                    label: Text(formattedDate),
-                  ),
-                ],
+              TextField(
+                controller: titleController,
+                onTapOutside: KeyboardDismiss.onTapOutside,
+                decoration: const InputDecoration(labelText: 'Title (Optional)'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: pickOccurredDate,
+                icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                label: Text(formattedDate),
               ),
               SmoothExpandable(
                 visible: needsFromAsset,
@@ -421,6 +392,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   child: DropdownButtonFormField<String>(
                     initialValue: safeFromAssetID,
                     isExpanded: true,
+                    menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
                     decoration: InputDecoration(
                       labelText: expectedFromAssetType == AssetType.investment
                           ? 'From Investment'
@@ -430,10 +402,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                       for (final asset in fromOptions)
                         DropdownMenuItem(
                           value: asset.id,
-                          child: Text(
-                            asset.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(asset.name, overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: handleFromAssetChanged,
@@ -447,6 +416,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   child: DropdownButtonFormField<String>(
                     initialValue: safeToAssetID,
                     isExpanded: true,
+                    menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
                     decoration: InputDecoration(
                       labelText: expectedToAssetType == AssetType.investment
                           ? 'To Investment'
@@ -456,10 +426,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                       for (final asset in toOptions)
                         DropdownMenuItem(
                           value: asset.id,
-                          child: Text(
-                            asset.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(asset.name, overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: handleToAssetChanged,
@@ -473,9 +440,9 @@ class EventFormDialogState extends State<EventFormDialog> {
                   child: DropdownButtonFormField<String>(
                     initialValue: safeObligationID,
                     isExpanded: true,
+                    menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
                     decoration: InputDecoration(
-                      labelText: expectedObligationDirection ==
-                              ObligationDirection.owedToMe
+                      labelText: expectedObligationDirection == ObligationDirection.owedToMe
                           ? 'Receivable (Owed To Me)'
                           : 'Debt (Owed By Me)',
                     ),
@@ -483,10 +450,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                       for (final obligation in obligationOptions)
                         DropdownMenuItem(
                           value: obligation.id,
-                          child: Text(
-                            obligation.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(obligation.name, overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: handleObligationChanged,
@@ -500,9 +464,8 @@ class EventFormDialogState extends State<EventFormDialog> {
                   child: DropdownButtonFormField<String>(
                     initialValue: safeRelatedEventID,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Refunded Original Event',
-                    ),
+                    menuMaxHeight: AppTheme.dropdownMenuMaxHeight,
+                    decoration: const InputDecoration(labelText: 'Refunded Original Event'),
                     items: [
                       for (final event in refundTargets)
                         DropdownMenuItem(
@@ -521,23 +484,14 @@ class EventFormDialogState extends State<EventFormDialog> {
                 visible: supportsCategory,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: DropdownButtonFormField<String>(
-                    initialValue: safeCategoryID,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText:
-                          requiresCategory ? 'Category *' : 'Category (Optional)',
-                    ),
-                    items: [
-                      for (final entry in categoryOptions)
-                        DropdownMenuItem(
-                          value: entry.category.id,
-                          child: Text(
-                            '${'  ' * entry.depth}${entry.category.name}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
+                  child: HierarchicalCategorySelector(
+                    categories: widget.viewModel.ledger.categories,
+                    selectedCategoryID: categoryID,
+                    labelText: requiresCategory
+                        ? 'Category *'
+                        : 'Category (Optional)',
+                    allowNull: !requiresCategory,
+                    nullLabel: 'No category',
                     onChanged: handleCategoryChanged,
                   ),
                 ),
@@ -548,9 +502,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   controller: journalController,
                   maxLines: 2,
                   onTapOutside: KeyboardDismiss.onTapOutside,
-                  decoration: const InputDecoration(
-                    labelText: 'Journal Note (Optional)',
-                  ),
+                  decoration: const InputDecoration(labelText: 'Journal Note (Optional)'),
                 ),
               ],
               SmoothExpandable(
@@ -559,9 +511,7 @@ class EventFormDialogState extends State<EventFormDialog> {
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
                     errorMessage ?? '',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ),
               ),
@@ -570,10 +520,7 @@ class EventFormDialogState extends State<EventFormDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: isSaving ? null : closeDialog,
-          child: const Text('Cancel'),
-        ),
+        TextButton(onPressed: isSaving ? null : closeDialog, child: const Text('Cancel')),
         FilledButton(
           onPressed: isSaving ? null : submitEvent,
           child: Text(isSaving ? 'Saving...' : 'Save'),

@@ -14,7 +14,10 @@ import 'package:money_manager/domain/entities/financial_event.dart';
 import 'package:money_manager/ui/features/sync/sync_view_model.dart';
 import 'package:path/path.dart' as path;
 
-class FakeDriveRemoteStorage implements DriveRemoteStorage {
+class FakeDriveRemoteStorage implements GoogleDriveRemoteStorage {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
   Uint8List? storedBytes;
   int uploadCount = 0;
 
@@ -32,6 +35,9 @@ class FakeDriveRemoteStorage implements DriveRemoteStorage {
 }
 
 class FakeDatabaseFileService implements DatabaseFileService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
   String? nextExportPath;
   File? nextPickedFile;
 
@@ -54,7 +60,10 @@ void main() {
     final dependencies = AppDependencies.inMemory();
     addTearDown(dependencies.dispose);
 
-    final tokenStore = LocalMetaOAuthTokenStore(dependencies.ledgerRepository);
+    final tokenStore = OAuthTokenStore(
+      dependencies.ledgerRepository,
+      useLocalMetaOnly: true,
+    );
     expect(await tokenStore.readRefreshToken(), isNull);
     await tokenStore.writeRefreshToken('refresh-token-123');
     expect(await tokenStore.readRefreshToken(), 'refresh-token-123');

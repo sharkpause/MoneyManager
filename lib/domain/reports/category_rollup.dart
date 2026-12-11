@@ -114,7 +114,16 @@ abstract final class CategoryRollupEngine {
       }
 
       final rootCategory = findRootAncestor(categoryID, categoriesByID);
-      if (rootCategory == null) return null;
+      if (rootCategory == null) {
+        final fallbackName = item.fallbackGroupName ?? 'Uncategorized';
+        return BucketTarget(
+          key: 'fallback:$fallbackName',
+          categoryID: null,
+          name: fallbackName,
+          isGeneric: false,
+          hasChildren: false,
+        );
+      }
       return BucketTarget(
         key: 'cat:${rootCategory.id}',
         categoryID: rootCategory.id,

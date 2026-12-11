@@ -198,12 +198,12 @@ abstract final class PeriodFlowReportBuilder {
 
     final outflowSlices = CategoryRollupEngine.rollup(
       items: outflowItems,
-      categoriesByID: ledger.categoriesByID,
+      categoriesByID: ledger.allCategoriesByID,
       drillCategoryID: drillOutflowCategoryID,
     );
     final inflowSlices = CategoryRollupEngine.rollup(
       items: inflowItems,
-      categoriesByID: ledger.categoriesByID,
+      categoriesByID: ledger.allCategoriesByID,
       drillCategoryID: drillInflowCategoryID,
     );
 

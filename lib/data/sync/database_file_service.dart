@@ -7,14 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/result/result.dart';
 import '../database/app_database.dart';
 
-abstract class DatabaseFileService {
-  Future<Result<String?>> exportSnapshotToUserChosenLocation();
-
-  Future<Result<File?>> pickDatabaseFileForMerge();
-}
-
-class FileSelectorDatabaseFileService implements DatabaseFileService {
-  const FileSelectorDatabaseFileService(this.database);
+class DatabaseFileService {
+  const DatabaseFileService(this.database);
 
   final AppDatabase database;
 
@@ -30,7 +24,6 @@ class FileSelectorDatabaseFileService implements DatabaseFileService {
     ),
   ];
 
-  @override
   Future<Result<String?>> exportSnapshotToUserChosenLocation() async {
     try {
       String? destinationPath;
@@ -60,7 +53,6 @@ class FileSelectorDatabaseFileService implements DatabaseFileService {
     }
   }
 
-  @override
   Future<Result<File?>> pickDatabaseFileForMerge() async {
     try {
       final selectedFile = await openFile(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/formatters/rupiah_formatter.dart';
+import '../../core/theme/app_theme.dart';
 import 'overview_view_model.dart';
 
 class NetWorthSummaryCard extends StatelessWidget {
@@ -15,6 +16,7 @@ class NetWorthSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
+      elevation: AppElevation.hero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -55,6 +57,7 @@ class MonthlyCashFlowCard extends StatelessWidget {
         : '${spendToIncomePercent.toStringAsFixed(1)}%';
 
     return Card(
+      elevation: AppElevation.prominent,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -169,6 +172,7 @@ class ObligationsAndRecentCard extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Card(
+          elevation: AppElevation.subtle,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

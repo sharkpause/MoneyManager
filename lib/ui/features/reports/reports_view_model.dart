@@ -9,6 +9,7 @@ import '../../../domain/reports/category_rollup.dart';
 import '../../../domain/reports/open_obligations_report.dart';
 import '../../../domain/reports/period_flow_report.dart';
 import '../../../domain/reports/period_resolver.dart';
+import '../../../domain/reports/report_export_data.dart';
 import '../../../domain/reports/report_lens.dart';
 import '../../../domain/reports/snapshot_projector.dart';
 import '../../../domain/reports/trend_report.dart';
@@ -116,7 +117,7 @@ class ReportsViewModel extends ChangeNotifier {
       .toList(growable: false);
 
   String categoryName(String categoryID) =>
-      ledger.categoriesByID[categoryID]?.name ?? 'Category';
+      ledger.allCategoriesByID[categoryID]?.name ?? 'Category';
 
   void handleLedgerError(Object error) {
     isLoading = false;
@@ -141,7 +142,7 @@ class ReportsViewModel extends ChangeNotifier {
   List<String> sanitizeDrillPath(List<String> path, LedgerData targetLedger) {
     final validPath = <String>[];
     for (final categoryID in path) {
-      if (!targetLedger.categoriesByID.containsKey(categoryID)) break;
+      if (!targetLedger.allCategoriesByID.containsKey(categoryID)) break;
       validPath.add(categoryID);
     }
     return List.unmodifiable(validPath);
@@ -285,6 +286,17 @@ class ReportsViewModel extends ChangeNotifier {
     trendFilterCategoryID = categoryID;
     recomputeProjections();
     notifyListeners();
+  }
+
+  ReportExportBundle buildExportBundle(ReportExportScope scope) {
+    return ReportExportBuilder.build(
+      ledger: ledger,
+      scope: scope,
+      selectedYear: selectedYear,
+      selectedMonth: selectedMonth,
+      trendMonthCount: trendMonthCount,
+      lens: lens,
+    );
   }
 
   @override

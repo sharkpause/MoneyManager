@@ -1,6 +1,8 @@
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/event_presentation.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
@@ -31,6 +33,7 @@ class LocalSnapshotSyncCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
+      elevation: AppElevation.prominent,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -117,11 +120,13 @@ class GoogleDriveSyncCard extends StatefulWidget {
 class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
   final TextEditingController clientIDController = TextEditingController();
   final TextEditingController clientSecretController = TextEditingController();
+  bool obscureClientSecret = true;
 
   @override
   void initState() {
     super.initState();
     clientIDController.text = widget.viewModel.configuredClientID;
+    clientSecretController.text = widget.viewModel.configuredClientSecret;
   }
 
   @override
@@ -131,6 +136,10 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
         widget.viewModel.configuredClientID.isNotEmpty) {
       clientIDController.text = widget.viewModel.configuredClientID;
     }
+    if (clientSecretController.text.isEmpty &&
+        widget.viewModel.configuredClientSecret.isNotEmpty) {
+      clientSecretController.text = widget.viewModel.configuredClientSecret;
+    }
   }
 
   @override
@@ -138,6 +147,26 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
     clientIDController.dispose();
     clientSecretController.dispose();
     super.dispose();
+  }
+
+  void toggleClientSecretVisibility() {
+    setState(() {
+      obscureClientSecret = !obscureClientSecret;
+    });
+  }
+
+  Future<void> copyCredentialField(String label, String value) async {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: trimmed));
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Copied $label to clipboard.')),
+    );
   }
 
   Future<void> saveCredentials() async {
@@ -157,6 +186,7 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
         : 'Last sync: ${EventPresentation.formatShortDate(lastSync)}';
 
     return Card(
+      elevation: AppElevation.prominent,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -236,17 +266,56 @@ class GoogleDriveSyncCardState extends State<GoogleDriveSyncCard> {
                     TextField(
                       controller: clientIDController,
                       onTapOutside: KeyboardDismiss.onTapOutside,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Client ID',
+                        suffixIcon: Material(
+                          type: MaterialType.transparency,
+                          child: IconButton(
+                            tooltip: 'Copy Client ID',
+                            onPressed: () => copyCredentialField(
+                              'Client ID',
+                              clientIDController.text,
+                            ),
+                            icon: const Icon(Icons.copy_outlined, size: 18),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: clientSecretController,
-                      obscureText: true,
+                      obscureText: obscureClientSecret,
                       onTapOutside: KeyboardDismiss.onTapOutside,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Client Secret',
+                        suffixIcon: Material(
+                          type: MaterialType.transparency,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: obscureClientSecret
+                                    ? 'Show Client Secret'
+                                    : 'Hide Client Secret',
+                                onPressed: toggleClientSecretVisibility,
+                                icon: Icon(
+                                  obscureClientSecret
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 18,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Copy Client Secret',
+                                onPressed: () => copyCredentialField(
+                                  'Client Secret',
+                                  clientSecretController.text,
+                                ),
+                                icon: const Icon(Icons.copy_outlined, size: 18),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -287,6 +356,7 @@ class SyncStatusBanner extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Card(
+          elevation: AppElevation.subtle,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(

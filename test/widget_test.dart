@@ -9,7 +9,10 @@ import 'package:money_manager/domain/entities/asset.dart';
 import 'package:money_manager/domain/entities/category.dart';
 import 'package:money_manager/domain/entities/financial_event.dart';
 import 'package:money_manager/domain/entities/obligation.dart';
+import 'package:money_manager/ui/core/widgets/hierarchical_category_selector.dart';
 import 'package:money_manager/ui/core/widgets/motion_widgets.dart';
+import 'package:money_manager/ui/features/ledger/ledger_screen.dart';
+import 'package:money_manager/ui/features/reports/reports_screen.dart';
 
 void main() {
   setUpAll(() {
@@ -127,45 +130,55 @@ void main() {
       await tester.tap(find.text('Ledger'));
       await tester.pump(const Duration(milliseconds: 80));
       expect(find.byType(AnimatedBranchContainer), findsOneWidget);
-      expect(find.text('Rp 2.100.000'), findsOneWidget);
-      expect(find.text('Groceries'), findsOneWidget);
 
       await tester.pumpAndSettle();
-      expect(find.text('Rp 2.100.000'), findsNothing);
-      expect(find.text('Groceries'), findsOneWidget);
-
-      await tester.drag(find.byType(PageView), const Offset(-300, 0));
-      await tester.pumpAndSettle();
-      expect(find.text('Account'), findsOneWidget);
-      expect(find.text('BCA'), findsWidgets);
-
-      await tester.drag(find.byType(PageView), const Offset(300, 0));
-      await tester.pumpAndSettle();
-      expect(find.text('Groceries'), findsOneWidget);
-
-      final indicatorFinder = find.byKey(
-        const ValueKey('draggable-tab-indicator'),
-      );
-      final initialIndicatorLeft = tester.getTopLeft(indicatorFinder).dx;
-      final eventsTabCenter = tester.getCenter(find.text('Events'));
-      final assetsTabCenter = tester.getCenter(find.text('Assets'));
-      final dragDistance = assetsTabCenter - eventsTabCenter;
-
-      final dragGesture = await tester.startGesture(eventsTabCenter);
-      await tester.pump();
-      await dragGesture.moveBy(dragDistance * 0.5);
-      await tester.pump();
-
-      final midDragIndicatorLeft = tester.getTopLeft(indicatorFinder).dx;
-      expect(midDragIndicatorLeft, greaterThan(initialIndicatorLeft));
       expect(
-        midDragIndicatorLeft,
-        lessThan(initialIndicatorLeft + dragDistance.dx),
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first).opacity,
+        0.0,
+      );
+      expect(
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity).at(1)).opacity,
+        1.0,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(LedgerScreen),
+          matching: find.text('Groceries'),
+        ),
+        findsOneWidget,
       );
 
-      await dragGesture.moveBy(dragDistance * 0.5);
-      await tester.pump();
-      await dragGesture.up();
+      final ledgerTabBarView = find.descendant(
+        of: find.byType(LedgerScreen),
+        matching: find.byType(TabBarView),
+      );
+      await tester.drag(ledgerTabBarView, const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      // Swiping the page body stays on Events now that TabBarView swipe is disabled.
+      expect(
+        find.descendant(
+          of: find.byType(LedgerScreen),
+          matching: find.text('Groceries'),
+        ),
+        findsOneWidget,
+      );
+
+      final eventsTabCenter = tester.getCenter(
+        find.descendant(
+          of: find.byType(LedgerScreen),
+          matching: find.text('Events'),
+        ),
+      );
+      final assetsTabCenter = tester.getCenter(
+        find.descendant(
+          of: find.byType(LedgerScreen),
+          matching: find.text('Assets'),
+        ),
+      );
+      await tester.dragFrom(
+        eventsTabCenter,
+        assetsTabCenter - eventsTabCenter,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Account'), findsOneWidget);
       expect(find.text('BCA'), findsWidgets);
@@ -229,12 +242,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PieChart), findsOneWidget);
 
-      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ReportsScreen),
+          matching: find.text('Trends'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.byType(BarChart), findsOneWidget);
+      expect(find.byType(BarChart), findsNWidgets(2));
       expect(find.byType(LineChart), findsOneWidget);
 
-      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ReportsScreen),
+          matching: find.text('Net Worth'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Asset Allocation'), findsOneWidget);
 
@@ -263,9 +286,14 @@ void main() {
 
       await tester.tap(find.text('Ledger'));
       await tester.pumpAndSettle();
-      expect(find.text('Payday'), findsOneWidget);
+      expect(find.text('Payday'), findsWidgets);
 
-      await tester.drag(find.byType(PageView), const Offset(-600, 0));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LedgerScreen),
+          matching: find.text('Assets'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Account'), findsOneWidget);
       expect(find.text('BCA'), findsWidgets);
@@ -281,12 +309,103 @@ void main() {
         trendsTabCenter - monthlyTabCenter,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(BarChart), findsOneWidget);
+      expect(find.byType(BarChart), findsNWidgets(2));
       expect(find.byType(LineChart), findsOneWidget);
 
       await tester.tap(find.text('Sync'));
       await tester.pumpAndSettle();
       expect(find.text('Local SQLite Snapshot (.db)'), findsOneWidget);
+    });
+  });
+
+  group('HierarchicalCategorySelector', () {
+    testWidgets('recursively reveals nested subcategory dropdowns', (
+      tester,
+    ) async {
+      final categories = [
+        const Category(
+          id: 'cat-needs',
+          name: 'Needs',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        const Category(
+          id: 'cat-food',
+          name: 'Food',
+          parentID: 'cat-needs',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+        const Category(
+          id: 'cat-coffee',
+          name: 'Coffee',
+          parentID: 'cat-food',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+      ];
+      String? selectedCategoryID;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: HierarchicalCategorySelector(
+                    categories: categories,
+                    selectedCategoryID: selectedCategoryID,
+                    labelText: 'Category',
+                    nullLabel: 'None',
+                    onChanged: (value) {
+                      setState(() {
+                        selectedCategoryID = value;
+                      });
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(DropdownButtonFormField<String?>), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Needs').last);
+      await tester.pumpAndSettle();
+
+      expect(selectedCategoryID, 'cat-needs');
+      expect(find.byType(DropdownButtonFormField<String?>), findsNWidgets(2));
+      expect(find.text('Needs subcategory'), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>).at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Food').last);
+      await tester.pumpAndSettle();
+
+      expect(selectedCategoryID, 'cat-food');
+      expect(find.byType(DropdownButtonFormField<String?>), findsNWidgets(3));
+      expect(find.text('Food subcategory'), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>).at(2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Coffee').last);
+      await tester.pumpAndSettle();
+
+      expect(selectedCategoryID, 'cat-coffee');
+      expect(find.byType(DropdownButtonFormField<String?>), findsNWidgets(3));
+
+      await tester.tap(find.byType(DropdownButtonFormField<String?>).at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep "Needs"').last);
+      await tester.pumpAndSettle();
+
+      expect(selectedCategoryID, 'cat-needs');
+      expect(find.byType(DropdownButtonFormField<String?>), findsNWidgets(2));
     });
   });
 }

@@ -25,6 +25,36 @@ class Category {
 
   bool get isDeleted => deletedAt != null;
 
+  static List<Category> sortList(Iterable<Category> source) {
+    final sorted = source.toList();
+    sorted.sort((firstCategory, secondCategory) {
+      final byOrder =
+          firstCategory.sortOrder.compareTo(secondCategory.sortOrder);
+      return byOrder != 0
+          ? byOrder
+          : firstCategory.name
+              .toLowerCase()
+              .compareTo(secondCategory.name.toLowerCase());
+    });
+    return sorted;
+  }
+
+  static Map<String?, List<Category>> groupByParent(
+    Iterable<Category> source,
+    Map<String, Category> lookupByID,
+  ) {
+    final childrenByParent = <String?, List<Category>>{};
+    for (final category in source) {
+      final parentID = category.parentID;
+      final resolvedParentID =
+          parentID != null && lookupByID.containsKey(parentID)
+              ? parentID
+              : null;
+      childrenByParent.putIfAbsent(resolvedParentID, () => []).add(category);
+    }
+    return childrenByParent;
+  }
+
   Category copyWith({
     String? id,
     String? name,

@@ -6,6 +6,7 @@ import '../../../domain/reports/category_rollup.dart';
 import '../../../domain/reports/report_lens.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/event_presentation.dart';
+import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'report_charts.dart';
 import 'reports_view_model.dart';
@@ -26,6 +27,7 @@ class PeriodSelectorHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      elevation: AppElevation.subtle,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Wrap(
@@ -111,6 +113,7 @@ class PeriodSummaryStrip extends StatelessWidget {
     final ratioText = ratio == null ? '—' : '${ratio.toStringAsFixed(1)}%';
 
     return Card(
+      elevation: AppElevation.hero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -225,6 +228,7 @@ class ReportLensPanel extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Card(
+          elevation: AppElevation.subtle,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -455,6 +459,7 @@ class TrendsReportSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
+          elevation: AppElevation.subtle,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Wrap(
@@ -470,28 +475,16 @@ class TrendsReportSection extends StatelessWidget {
                   selected: {viewModel.trendMonthCount},
                   onSelectionChanged: handleMonthCountChanged,
                 ),
-                SizedBox(
-                  width: 240,
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: safeCategoryID,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Track Category (Optional)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('All categories'),
-                      ),
-                      for (final category in categories)
-                        DropdownMenuItem<String?>(
-                          value: category.id,
-                          child: Text(
-                            category.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 240,
+                    maxWidth: 320,
+                  ),
+                  child: HierarchicalCategorySelector(
+                    categories: categories,
+                    selectedCategoryID: safeCategoryID,
+                    labelText: 'Track Category (Optional)',
+                    nullLabel: 'All categories',
                     onChanged: viewModel.setTrendFilterCategory,
                   ),
                 ),
@@ -501,6 +494,7 @@ class TrendsReportSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Card(
+          elevation: AppElevation.prominent,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -518,6 +512,25 @@ class TrendsReportSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Card(
+          elevation: AppElevation.prominent,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Monthly Net Flow (Inflows − Outflows)',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                MonthlyNetFlowBarChart(points: viewModel.trendReport.points),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          elevation: AppElevation.prominent,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -557,6 +570,7 @@ class NetWorthAndObligationsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
+          elevation: AppElevation.hero,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Wrap(
@@ -593,6 +607,7 @@ class NetWorthAndObligationsSection extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Card(
+          elevation: AppElevation.prominent,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(

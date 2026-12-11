@@ -4,54 +4,25 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../domain/repositories/ledger_repository.dart';
 
-abstract class OAuthTokenStore {
-  Future<String?> readRefreshToken();
-
-  Future<void> writeRefreshToken(String token);
-
-  Future<void> deleteRefreshToken();
-}
-
-class LocalMetaOAuthTokenStore implements OAuthTokenStore {
-  const LocalMetaOAuthTokenStore(this.ledgerRepository);
-
-  final LedgerRepository ledgerRepository;
-
-  static const String refreshTokenMetaKey = 'google_oauth_refresh_token';
-
-  @override
-  Future<String?> readRefreshToken() =>
-      ledgerRepository.getLocalMeta(refreshTokenMetaKey);
-
-  @override
-  Future<void> writeRefreshToken(String token) =>
-      ledgerRepository.setLocalMeta(refreshTokenMetaKey, token);
-
-  @override
-  Future<void> deleteRefreshToken() =>
-      ledgerRepository.deleteLocalMeta(refreshTokenMetaKey);
-}
-
-class PlatformOAuthTokenStore implements OAuthTokenStore {
-  PlatformOAuthTokenStore(
-    LedgerRepository ledgerRepository, {
+class OAuthTokenStore {
+  OAuthTokenStore(
+    this.ledgerRepository, {
     FlutterSecureStorage? secureStorage,
     bool? useLocalMetaOnly,
-  })  : fallbackStore = LocalMetaOAuthTokenStore(ledgerRepository),
-        secureStorage = secureStorage ?? const FlutterSecureStorage(),
+  })  : secureStorage = secureStorage ?? const FlutterSecureStorage(),
         useLocalMetaOnly = useLocalMetaOnly ?? Platform.isIOS;
 
+  static const String refreshTokenMetaKey = 'google_oauth_refresh_token';
   static const String secureStorageKey = 'money_manager_google_refresh_token';
 
-  final LocalMetaOAuthTokenStore fallbackStore;
+  final LedgerRepository ledgerRepository;
   final FlutterSecureStorage secureStorage;
   // SideStore re-signs the iOS .ipa without paid Keychain groups, so iOS persists tokens in SQLite sandbox.
   final bool useLocalMetaOnly;
 
-  @override
   Future<String?> readRefreshToken() async {
     if (useLocalMetaOnly) {
-      return fallbackStore.readRefreshToken();
+      return ledgerRepository.getLocalMeta(refreshTokenMetaKey);
     }
     try {
       final token = await secureStorage.read(key: secureStorageKey);
@@ -59,31 +30,29 @@ class PlatformOAuthTokenStore implements OAuthTokenStore {
         return token;
       }
     } catch (_) {
-      return fallbackStore.readRefreshToken();
+      return ledgerRepository.getLocalMeta(refreshTokenMetaKey);
     }
-    return fallbackStore.readRefreshToken();
+    return ledgerRepository.getLocalMeta(refreshTokenMetaKey);
   }
 
-  @override
   Future<void> writeRefreshToken(String token) async {
     if (useLocalMetaOnly) {
-      await fallbackStore.writeRefreshToken(token);
+      await ledgerRepository.setLocalMeta(refreshTokenMetaKey, token);
       return;
     }
     try {
       await secureStorage.write(key: secureStorageKey, value: token);
     } catch (_) {
-      await fallbackStore.writeRefreshToken(token);
+      await ledgerRepository.setLocalMeta(refreshTokenMetaKey, token);
     }
   }
 
-  @override
   Future<void> deleteRefreshToken() async {
     if (!useLocalMetaOnly) {
       try {
         await secureStorage.delete(key: secureStorageKey);
       } catch (_) {}
     }
-    await fallbackStore.deleteRefreshToken();
+    await ledgerRepository.deleteLocalMeta(refreshTokenMetaKey);
   }
 }

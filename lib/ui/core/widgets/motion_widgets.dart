@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/layout_breakpoints.dart';
+import '../theme/app_theme.dart';
 
 abstract final class AppMotion {
   static const Duration standardDuration = Duration(milliseconds: 240);
@@ -90,36 +91,73 @@ class SmoothSurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.highlighted = false,
+    this.elevation = AppElevation.subtle,
     this.padding = const EdgeInsets.all(16),
+    this.borderRadius,
+    this.onTap,
+    this.onLongPress,
   });
 
   final Widget child;
   final bool highlighted;
+  final double elevation;
   final EdgeInsetsGeometry padding;
+  final BorderRadius? borderRadius;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final baseColor = theme.brightness == Brightness.dark
+        ? colorScheme.surfaceContainer
+        : colorScheme.surfaceContainerLowest;
+    final activeElevation = highlighted ? AppElevation.prominent : elevation;
+    final resolvedRadius = borderRadius ?? BorderRadius.circular(16);
+    final paddedChild = Padding(padding: padding, child: child);
+    final isInteractive = onTap != null || onLongPress != null;
+
     return AnimatedContainer(
       duration: AppMotion.shortDuration,
       curve: AppMotion.curve,
-      padding: padding,
       decoration: BoxDecoration(
         color: highlighted
-            ? colorScheme.primaryContainer.withValues(alpha: 0.35)
-            : colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: highlighted ? colorScheme.primary : colorScheme.outlineVariant,
-          width: highlighted ? 1.5 : 1.0,
+            ? Color.alphaBlend(
+                colorScheme.primaryContainer.withValues(alpha: 0.35),
+                baseColor,
+              )
+            : baseColor,
+        borderRadius: resolvedRadius,
+        border: highlighted
+            ? Border.all(
+                color: colorScheme.primary.withValues(alpha: 0.5),
+                width: 1.25,
+              )
+            : null,
+        boxShadow: AppElevation.shadowFor(
+          theme.brightness,
+          elevation: activeElevation,
         ),
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: resolvedRadius,
+        clipBehavior: Clip.antiAlias,
+        child: isInteractive
+            ? InkWell(
+                borderRadius: resolvedRadius,
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: paddedChild,
+              )
+            : paddedChild,
+      ),
     );
   }
 }
 
-class AnimatedBranchContainer extends StatefulWidget {
+class AnimatedBranchContainer extends StatelessWidget {
   const AnimatedBranchContainer({
     super.key,
     required this.currentIndex,
@@ -129,65 +167,34 @@ class AnimatedBranchContainer extends StatefulWidget {
   final int currentIndex;
   final List<Widget> children;
 
-  @override
-  State<AnimatedBranchContainer> createState() =>
-      AnimatedBranchContainerState();
-}
-
-class AnimatedBranchContainerState extends State<AnimatedBranchContainer> {
-  final Set<int> exitingIndices = <int>{};
-
-  @override
-  void didUpdateWidget(covariant AnimatedBranchContainer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.currentIndex != oldWidget.currentIndex) {
-      exitingIndices.remove(widget.currentIndex);
-      exitingIndices.add(oldWidget.currentIndex);
-    }
-  }
-
-  void handleBranchTransitionEnd(int branchIndex) {
-    if (mounted &&
-        branchIndex != widget.currentIndex &&
-        exitingIndices.contains(branchIndex)) {
-      setState(() {
-        exitingIndices.remove(branchIndex);
-      });
-    }
-  }
-
   Offset slideOffsetForBranch(int branchIndex, bool isExpanded) {
-    if (branchIndex == widget.currentIndex) {
+    if (branchIndex == currentIndex) {
       return Offset.zero;
     }
-    if (branchIndex < widget.currentIndex) {
+    if (branchIndex < currentIndex) {
       return isExpanded ? const Offset(0, -0.03) : const Offset(-0.04, 0);
     }
     return isExpanded ? const Offset(0, 0.03) : const Offset(0.04, 0);
   }
 
   Widget buildBranchLayer(int branchIndex, bool isExpanded) {
-    final isActive = branchIndex == widget.currentIndex;
-    final isVisible = isActive || exitingIndices.contains(branchIndex);
-
-    return Offstage(
-      offstage: !isVisible,
-      child: IgnorePointer(
-        ignoring: !isActive,
-        child: ExcludeSemantics(
-          excluding: !isActive,
-          child: AnimatedOpacity(
-            opacity: isActive ? 1.0 : 0.0,
+    final isActive = branchIndex == currentIndex;
+    return IgnorePointer(
+      ignoring: !isActive,
+      child: ExcludeSemantics(
+        excluding: !isActive,
+        child: AnimatedOpacity(
+          opacity: isActive ? 1.0 : 0.0,
+          duration: AppMotion.standardDuration,
+          curve: AppMotion.curve,
+          child: AnimatedSlide(
+            offset: slideOffsetForBranch(branchIndex, isExpanded),
             duration: AppMotion.standardDuration,
             curve: AppMotion.curve,
-            onEnd: () => handleBranchTransitionEnd(branchIndex),
-            child: AnimatedSlide(
-              offset: slideOffsetForBranch(branchIndex, isExpanded),
-              duration: AppMotion.standardDuration,
-              curve: AppMotion.curve,
+            child: RepaintBoundary(
               child: TickerMode(
-                enabled: isVisible,
-                child: widget.children[branchIndex],
+                enabled: isActive,
+                child: children[branchIndex],
               ),
             ),
           ),
@@ -203,9 +210,7 @@ class AnimatedBranchContainerState extends State<AnimatedBranchContainer> {
     return ClipRect(
       child: Stack(
         children: [
-          for (var branchIndex = 0;
-              branchIndex < widget.children.length;
-              branchIndex++)
+          for (var branchIndex = 0; branchIndex < children.length; branchIndex++)
             buildBranchLayer(branchIndex, isExpanded),
         ],
       ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../domain/entities/financial_event.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/draggable_tab_section.dart';
 import '../../core/widgets/motion_widgets.dart';
 import 'ledger_sections.dart';
@@ -22,6 +24,11 @@ class LedgerExpandedView extends StatelessWidget {
     viewModel.selectEvent(event.id);
   }
 
+  void handleEventLongPressed(FinancialEvent event) {
+    HapticFeedback.selectionClick();
+    handleEventSelected(event);
+  }
+
   Widget buildEventsMasterDetail() {
     final selectedEvent = viewModel.selectedEvent;
     return Row(
@@ -30,11 +37,11 @@ class LedgerExpandedView extends StatelessWidget {
       children: [
         Expanded(
           flex: 3,
-          child: SingleChildScrollView(
-            child: EventsListPane(
-              viewModel: viewModel,
-              onEventTapped: handleEventSelected,
-            ),
+          child: EventsListPane(
+            viewModel: viewModel,
+            padding: const EdgeInsets.only(bottom: 16),
+            onEventTapped: handleEventSelected,
+            onEventLongPressed: handleEventLongPressed,
           ),
         ),
         const SizedBox(width: 16),
@@ -51,6 +58,7 @@ class LedgerExpandedView extends StatelessWidget {
                   )
                 : const Card(
                     key: ValueKey('detail-empty'),
+                    elevation: AppElevation.subtle,
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Center(
@@ -104,9 +112,11 @@ class LedgerExpandedView extends StatelessWidget {
             ObligationsManagementPane(viewModel: viewModel),
             const ValueKey('ledger-expanded-obligations'),
           ),
-          buildConstrainedSection(
-            CategoriesManagementPane(viewModel: viewModel),
-            const ValueKey('ledger-expanded-categories'),
+          CategoriesManagementPane(
+            key: const ValueKey('ledger-expanded-categories'),
+            viewModel: viewModel,
+            padding: const EdgeInsets.only(bottom: 16),
+            maxWidth: 880,
           ),
         ],
       ),

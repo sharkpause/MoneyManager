@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:rxdart/rxdart.dart';
 
 import '../../core/result/result.dart';
 import '../../domain/entities/asset.dart';
@@ -16,12 +17,12 @@ class DriftLedgerRepository implements LedgerRepository {
   DriftLedgerRepository(this.database);
 
   final AppDatabase database;
+  Stream<LedgerData>? sharedLedgerStream;
 
   @override
   Future<LedgerData> getLedgerData() async {
     final results = await Future.wait([
       (database.select(database.categories)
-            ..where((table) => table.deletedAt.isNull())
             ..orderBy([
               (table) => OrderingTerm.asc(table.sortOrder),
               (table) => OrderingTerm.asc(table.name),
@@ -51,9 +52,21 @@ class DriftLedgerRepository implements LedgerRepository {
           .get(),
     ]);
 
+    final allCategoryRows = results[0] as List<CategoryRow>;
+    final activeCategories = <Category>[];
+    final deletedCategories = <Category>[];
+    for (final row in allCategoryRows) {
+      final mapped = mapCategoryRow(row);
+      if (row.deletedAt == null) {
+        activeCategories.add(mapped);
+      } else {
+        deletedCategories.add(mapped);
+      }
+    }
+
     return LedgerData(
-      categories:
-          (results[0] as List<CategoryRow>).map(mapCategoryRow).toList(),
+      categories: activeCategories,
+      deletedCategories: deletedCategories,
       assets: (results[1] as List<AssetRow>).map(mapAssetRow).toList(),
       obligations:
           (results[2] as List<ObligationRow>).map(mapObligationRow).toList(),
@@ -66,7 +79,7 @@ class DriftLedgerRepository implements LedgerRepository {
 
   @override
   Stream<LedgerData> watchLedgerData() {
-    return database
+    return sharedLedgerStream ??= database
         .customSelect(
           'SELECT 1',
           readsFrom: {
@@ -78,7 +91,13 @@ class DriftLedgerRepository implements LedgerRepository {
           },
         )
         .watch()
-        .asyncMap((rows) => getLedgerData());
+        .switchMap((rows) => Stream.fromFuture(getLedgerData()))
+        .doOnCancel(clearSharedLedgerStream)
+        .shareReplay(maxSize: 1);
+  }
+
+  void clearSharedLedgerStream() {
+    sharedLedgerStream = null;
   }
 
   @override
@@ -113,18 +132,84 @@ class DriftLedgerRepository implements LedgerRepository {
   @override
   Future<Result<void>> softDeleteCategory(
     String id, {
+    bool deleteSubcategories = false,
     int? deletedAtMilliseconds,
   }) async {
-    return softDeleteRow(
-      table: database.categories,
-      matchID: (table) => table.id.equals(id),
-      buildCompanion: (timestampMilliseconds) => CategoriesCompanion(
-        deletedAt: Value(timestampMilliseconds),
-        updatedAt: Value(timestampMilliseconds),
-      ),
-      deletedAtMilliseconds: deletedAtMilliseconds,
-      entityName: 'category',
-    );
+    try {
+      return await database.transaction(() async {
+        final targetRow = await (database.select(database.categories)
+              ..where(
+                (table) => table.id.equals(id) & table.deletedAt.isNull(),
+              ))
+            .getSingleOrNull();
+        if (targetRow == null) {
+          return const Err('Category was not found.');
+        }
+
+        final timestamp =
+            deletedAtMilliseconds ?? DateTime.now().millisecondsSinceEpoch;
+
+        if (deleteSubcategories) {
+          final activeRows = await (database.select(database.categories)
+                ..where((table) => table.deletedAt.isNull()))
+              .get();
+          final childrenByParent = <String, List<String>>{};
+          for (final row in activeRows) {
+            final parentID = row.parentID;
+            if (parentID != null) {
+              childrenByParent.putIfAbsent(parentID, () => []).add(row.id);
+            }
+          }
+
+          final categoryIDsToDelete = <String>{id};
+          final traversalQueue = <String>[id];
+          while (traversalQueue.isNotEmpty) {
+            final currentID = traversalQueue.removeLast();
+            final childIDs = childrenByParent[currentID];
+            if (childIDs == null) continue;
+            for (final childID in childIDs) {
+              if (categoryIDsToDelete.add(childID)) {
+                traversalQueue.add(childID);
+              }
+            }
+          }
+
+          // Preserve parentID on descendants so historical report rollups keep their hierarchy.
+          await (database.update(database.categories)
+                ..where((table) => table.id.isIn(categoryIDsToDelete)))
+              .write(
+            CategoriesCompanion(
+              deletedAt: Value(timestamp),
+              updatedAt: Value(timestamp),
+            ),
+          );
+        } else {
+          await (database.update(database.categories)
+                ..where(
+                  (table) =>
+                      table.parentID.equals(id) & table.deletedAt.isNull(),
+                ))
+              .write(
+            CategoriesCompanion(
+              parentID: Value(targetRow.parentID),
+              updatedAt: Value(timestamp),
+            ),
+          );
+          await (database.update(database.categories)
+                ..where((table) => table.id.equals(id)))
+              .write(
+            CategoriesCompanion(
+              deletedAt: Value(timestamp),
+              updatedAt: Value(timestamp),
+            ),
+          );
+        }
+
+        return const Ok(null);
+      });
+    } catch (error) {
+      return Err('Failed to delete category.', error);
+    }
   }
 
   @override
@@ -154,23 +239,6 @@ class DriftLedgerRepository implements LedgerRepository {
   }
 
   @override
-  Future<Result<void>> softDeleteAsset(
-    String id, {
-    int? deletedAtMilliseconds,
-  }) async {
-    return softDeleteRow(
-      table: database.assets,
-      matchID: (table) => table.id.equals(id),
-      buildCompanion: (timestampMilliseconds) => AssetsCompanion(
-        deletedAt: Value(timestampMilliseconds),
-        updatedAt: Value(timestampMilliseconds),
-      ),
-      deletedAtMilliseconds: deletedAtMilliseconds,
-      entityName: 'asset',
-    );
-  }
-
-  @override
   Future<Result<Obligation>> saveObligation(Obligation obligation) async {
     if (obligation.name.trim().isEmpty) {
       return const Err('Obligation name cannot be empty.');
@@ -194,23 +262,6 @@ class DriftLedgerRepository implements LedgerRepository {
     } catch (error) {
       return Err('Failed to save obligation.', error);
     }
-  }
-
-  @override
-  Future<Result<void>> softDeleteObligation(
-    String id, {
-    int? deletedAtMilliseconds,
-  }) async {
-    return softDeleteRow(
-      table: database.obligations,
-      matchID: (table) => table.id.equals(id),
-      buildCompanion: (timestampMilliseconds) => ObligationsCompanion(
-        deletedAt: Value(timestampMilliseconds),
-        updatedAt: Value(timestampMilliseconds),
-      ),
-      deletedAtMilliseconds: deletedAtMilliseconds,
-      entityName: 'obligation',
-    );
   }
 
   @override
