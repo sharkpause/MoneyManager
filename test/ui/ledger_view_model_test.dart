@@ -312,4 +312,129 @@ void main() {
     expect(drilledReport.outflowSlices.single.name, 'Coffee');
     expect(drilledReport.outflowSlices.single.amountRp, 35000);
   });
+
+  test('saveAssetWithBalanceUpdate emits appreciation/depreciation/adjustment events or applies direct correction',
+      () async {
+    final dependencies = AppDependencies.inMemory();
+    addTearDown(dependencies.dispose);
+
+    var currentTick = 4000;
+    final viewModel = LedgerViewModel(
+      ledgerRepository: dependencies.ledgerRepository,
+      clockMilliseconds: () => currentTick++,
+    );
+    addTearDown(viewModel.dispose);
+    await pumpEventQueue();
+
+    const stocksAsset = Asset(
+      id: 'inv-stocks',
+      name: 'Stocks',
+      type: AssetType.investment,
+      initialBalanceRp: 20000000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const cashAsset = Asset(
+      id: 'acc-cash',
+      name: 'Cash',
+      type: AssetType.account,
+      initialBalanceRp: 500000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+
+    expect(await viewModel.saveAsset(stocksAsset), isA<Ok<Asset>>());
+    expect(await viewModel.saveAsset(cashAsset), isA<Ok<Asset>>());
+    await pumpEventQueue();
+
+    // 1. Investment 20M -> 19M emits asset_depreciation (1M) without mutating initialBalanceRp.
+    expect(
+      await viewModel.saveAssetWithBalanceUpdate(
+        existingAsset: stocksAsset,
+        updatedAsset: stocksAsset.copyWith(updatedAt: 200),
+        targetBalanceRp: 19000000,
+        updateMode: AssetBalanceUpdateMode.valuationEvent,
+      ),
+      isA<Ok<Asset>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.snapshot.assetBalancesRp['inv-stocks'], 19000000);
+    expect(viewModel.ledger.assetsByID['inv-stocks']!.initialBalanceRp, 20000000);
+    expect(viewModel.ledger.events.length, 1);
+    expect(viewModel.ledger.events.single.type, EventType.assetDepreciation);
+    expect(viewModel.ledger.events.single.amountRp, 1000000);
+    expect(viewModel.ledger.events.single.fromAssetID, 'inv-stocks');
+    expect(viewModel.ledger.events.single.toAssetID, isNull);
+
+    // 2. Investment 19M -> 22M emits asset_appreciation (3M).
+    final updatedStocks = viewModel.ledger.assetsByID['inv-stocks']!;
+    expect(
+      await viewModel.saveAssetWithBalanceUpdate(
+        existingAsset: updatedStocks,
+        updatedAsset: updatedStocks.copyWith(updatedAt: 300),
+        targetBalanceRp: 22000000,
+        updateMode: AssetBalanceUpdateMode.valuationEvent,
+      ),
+      isA<Ok<Asset>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.snapshot.assetBalancesRp['inv-stocks'], 22000000);
+    expect(viewModel.ledger.events.length, 2);
+    expect(
+      viewModel.ledger.events.first.type,
+      EventType.assetAppreciation,
+    );
+    expect(viewModel.ledger.events.first.amountRp, 3000000);
+    expect(viewModel.ledger.events.first.toAssetID, 'inv-stocks');
+
+    // 3. Unchanged balance with rename emits no new event.
+    final currentStocks = viewModel.ledger.assetsByID['inv-stocks']!;
+    expect(
+      await viewModel.saveAssetWithBalanceUpdate(
+        existingAsset: currentStocks,
+        updatedAsset: currentStocks.copyWith(name: 'US & ID Stocks', updatedAt: 400),
+        targetBalanceRp: 22000000,
+        updateMode: AssetBalanceUpdateMode.valuationEvent,
+      ),
+      isA<Ok<Asset>>(),
+    );
+    await pumpEventQueue();
+    expect(viewModel.ledger.assetsByID['inv-stocks']!.name, 'US & ID Stocks');
+    expect(viewModel.ledger.events.length, 2);
+
+    // 4. Account balance edit with adjustmentEvent emits adjustment event.
+    expect(
+      await viewModel.saveAssetWithBalanceUpdate(
+        existingAsset: cashAsset,
+        updatedAsset: cashAsset.copyWith(updatedAt: 500),
+        targetBalanceRp: 450000,
+        updateMode: AssetBalanceUpdateMode.adjustmentEvent,
+      ),
+      isA<Ok<Asset>>(),
+    );
+    await pumpEventQueue();
+    expect(viewModel.snapshot.assetBalancesRp['acc-cash'], 450000);
+    expect(viewModel.ledger.events.length, 3);
+    expect(viewModel.ledger.events.first.type, EventType.adjustment);
+    expect(viewModel.ledger.events.first.amountRp, 50000);
+    expect(viewModel.ledger.events.first.fromAssetID, 'acc-cash');
+
+    // 5. Direct correction updates initialBalanceRp without emitting any new event.
+    final currentCash = viewModel.ledger.assetsByID['acc-cash']!;
+    expect(
+      await viewModel.saveAssetWithBalanceUpdate(
+        existingAsset: currentCash,
+        updatedAsset: currentCash.copyWith(updatedAt: 600),
+        targetBalanceRp: 600000,
+        updateMode: AssetBalanceUpdateMode.directCorrection,
+      ),
+      isA<Ok<Asset>>(),
+    );
+    await pumpEventQueue();
+    expect(viewModel.snapshot.assetBalancesRp['acc-cash'], 600000);
+    expect(viewModel.ledger.assetsByID['acc-cash']!.initialBalanceRp, 650000);
+    expect(viewModel.ledger.events.length, 3);
+  });
 }

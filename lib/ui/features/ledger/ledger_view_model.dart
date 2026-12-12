@@ -22,6 +22,12 @@ enum LedgerSection {
   categories,
 }
 
+enum AssetBalanceUpdateMode {
+  valuationEvent,
+  adjustmentEvent,
+  directCorrection,
+}
+
 class CategoryDeleteImpact {
   const CategoryDeleteImpact({
     required this.directSubcategoryCount,
@@ -280,6 +286,80 @@ class LedgerViewModel extends ChangeNotifier {
 
   Future<Result<Asset>> saveAsset(Asset asset) {
     return ledgerRepository.saveAsset(asset);
+  }
+
+  Future<Result<Asset>> saveAssetWithBalanceUpdate({
+    required Asset existingAsset,
+    required Asset updatedAsset,
+    required int targetBalanceRp,
+    required AssetBalanceUpdateMode updateMode,
+  }) async {
+    final currentBalanceRp =
+        snapshot.assetBalancesRp[existingAsset.id] ?? existingAsset.initialBalanceRp;
+    final deltaRp = targetBalanceRp - currentBalanceRp;
+
+    if (deltaRp == 0) {
+      return ledgerRepository.saveAsset(
+        updatedAsset.copyWith(initialBalanceRp: existingAsset.initialBalanceRp),
+      );
+    }
+
+    if (updateMode == AssetBalanceUpdateMode.directCorrection) {
+      return ledgerRepository.saveAsset(
+        updatedAsset.copyWith(
+          initialBalanceRp: existingAsset.initialBalanceRp + deltaRp,
+        ),
+      );
+    }
+
+    final assetResult = await ledgerRepository.saveAsset(
+      updatedAsset.copyWith(initialBalanceRp: existingAsset.initialBalanceRp),
+    );
+    if (assetResult is Err<Asset>) {
+      return assetResult;
+    }
+
+    final now = clockMilliseconds();
+    final isValuationEvent =
+        updateMode == AssetBalanceUpdateMode.valuationEvent &&
+            updatedAsset.type == AssetType.investment;
+    final EventType eventType;
+    final String eventTitle;
+    if (isValuationEvent) {
+      eventType = deltaRp > 0
+          ? EventType.assetAppreciation
+          : EventType.assetDepreciation;
+      eventTitle = deltaRp > 0
+          ? '${updatedAsset.name.trim()} Appreciation'
+          : '${updatedAsset.name.trim()} Depreciation';
+    } else {
+      eventType = EventType.adjustment;
+      eventTitle = '${updatedAsset.name.trim()} Balance Adjustment';
+    }
+
+    final safeCategoryID = updatedAsset.categoryID != null &&
+            ledger.categoriesByID.containsKey(updatedAsset.categoryID)
+        ? updatedAsset.categoryID
+        : null;
+
+    final generatedEvent = FinancialEvent(
+      id: generateID(),
+      type: eventType,
+      amountRp: deltaRp.abs(),
+      occurredAt: now,
+      title: eventTitle,
+      fromAssetID: deltaRp < 0 ? updatedAsset.id : null,
+      toAssetID: deltaRp > 0 ? updatedAsset.id : null,
+      categoryID: safeCategoryID,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    final eventResult = await ledgerRepository.saveEvent(generatedEvent);
+    if (eventResult is Err<FinancialEvent>) {
+      return Err(eventResult.message, eventResult.cause);
+    }
+    return assetResult;
   }
 
   Future<Result<Asset>> toggleArchiveAsset(Asset asset) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/formatters/rupiah_formatter.dart';
 import '../../../core/result/result.dart';
 import '../../../domain/entities/asset.dart';
 import '../../../domain/entities/category.dart';
@@ -28,12 +29,14 @@ class AssetFormDialog extends StatefulWidget {
 
 class AssetFormDialogState extends State<AssetFormDialog> {
   late AssetType selectedType;
+  late final int startingBalanceRp;
+  late AssetBalanceUpdateMode balanceUpdateMode;
   String? selectedCategoryID;
   String? errorMessage;
   bool isSaving = false;
 
   late final TextEditingController nameController;
-  late final TextEditingController initialBalanceController;
+  late final TextEditingController balanceController;
 
   @override
   void initState() {
@@ -41,26 +44,59 @@ class AssetFormDialogState extends State<AssetFormDialog> {
     final existing = widget.existingAsset;
     selectedType = existing?.type ?? AssetType.account;
     selectedCategoryID = existing?.categoryID;
+    startingBalanceRp = existing == null
+        ? 0
+        : (widget.viewModel.snapshot.assetBalancesRp[existing.id] ??
+            existing.initialBalanceRp);
+    balanceUpdateMode = selectedType == AssetType.investment
+        ? AssetBalanceUpdateMode.valuationEvent
+        : AssetBalanceUpdateMode.adjustmentEvent;
     nameController = TextEditingController(text: existing?.name ?? '');
-    initialBalanceController = TextEditingController(
-      text: (existing?.initialBalanceRp ?? 0).toString(),
+    balanceController = TextEditingController(
+      text: startingBalanceRp.toString(),
     );
   }
 
   @override
   void dispose() {
     nameController.dispose();
-    initialBalanceController.dispose();
+    balanceController.dispose();
     super.dispose();
   }
 
   void handleAssetTypeChanged(Set<AssetType> selection) {
     if (selection.isEmpty) return;
-    setState(() => selectedType = selection.first);
+    final nextType = selection.first;
+    setState(() {
+      selectedType = nextType;
+      if (nextType == AssetType.account &&
+          balanceUpdateMode == AssetBalanceUpdateMode.valuationEvent) {
+        balanceUpdateMode = AssetBalanceUpdateMode.adjustmentEvent;
+      } else if (nextType == AssetType.investment &&
+          balanceUpdateMode != AssetBalanceUpdateMode.directCorrection) {
+        balanceUpdateMode = AssetBalanceUpdateMode.valuationEvent;
+      }
+    });
   }
 
   void handleCategoryChanged(String? value) {
     setState(() => selectedCategoryID = value);
+  }
+
+  void handleBalanceChanged(String value) {
+    setState(() => errorMessage = null);
+  }
+
+  void selectValuationEventMode() {
+    setState(() => balanceUpdateMode = AssetBalanceUpdateMode.valuationEvent);
+  }
+
+  void selectAdjustmentEventMode() {
+    setState(() => balanceUpdateMode = AssetBalanceUpdateMode.adjustmentEvent);
+  }
+
+  void selectDirectCorrectionMode() {
+    setState(() => balanceUpdateMode = AssetBalanceUpdateMode.directCorrection);
   }
 
   void closeDialog() {
@@ -74,8 +110,12 @@ class AssetFormDialogState extends State<AssetFormDialog> {
       return;
     }
 
-    final initialBalance =
-        int.tryParse(initialBalanceController.text.trim()) ?? 0;
+    final parsedBalance = int.tryParse(balanceController.text.trim());
+    if (parsedBalance == null) {
+      setState(() => errorMessage = 'Enter a valid whole Rupiah amount.');
+      return;
+    }
+
     final nowMilliseconds = widget.viewModel.clockMilliseconds();
     final existing = widget.existingAsset;
 
@@ -89,14 +129,21 @@ class AssetFormDialogState extends State<AssetFormDialog> {
       name: name,
       type: selectedType,
       categoryID: selectedCategoryID,
-      initialBalanceRp: initialBalance,
+      initialBalanceRp: existing?.initialBalanceRp ?? parsedBalance,
       sortOrder: existing?.sortOrder ?? 0,
       isArchived: existing?.isArchived ?? false,
       createdAt: existing?.createdAt ?? nowMilliseconds,
       updatedAt: nowMilliseconds,
     );
 
-    final result = await widget.viewModel.saveAsset(asset);
+    final result = existing == null
+        ? await widget.viewModel.saveAsset(asset)
+        : await widget.viewModel.saveAssetWithBalanceUpdate(
+            existingAsset: existing,
+            updatedAsset: asset,
+            targetBalanceRp: parsedBalance,
+            updateMode: balanceUpdateMode,
+          );
     if (!mounted) return;
     if (result is Err<Asset>) {
       setState(() {
@@ -108,10 +155,74 @@ class AssetFormDialogState extends State<AssetFormDialog> {
     Navigator.of(context).pop();
   }
 
+  Widget buildBalanceModeOption({
+    required BuildContext context,
+    required AssetBalanceUpdateMode mode,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final isSelected = balanceUpdateMode == mode;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SmoothSurfaceCard(
+        highlighted: isSelected,
+        elevation: AppElevation.subtle,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        onTap: isSaving ? null : onTap,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+              size: 20,
+              color: isSelected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final existing = widget.existingAsset;
+    final isEditing = existing != null;
+    final parsedBalance = int.tryParse(balanceController.text.trim());
+    final deltaRp =
+        isEditing && parsedBalance != null ? parsedBalance - startingBalanceRp : 0;
+    final formattedPreview = parsedBalance != null
+        ? RupiahFormatter.format(parsedBalance)
+        : 'Whole Rupiah integer (e.g. 19000000)';
+    final deltaText = deltaRp > 0
+        ? '+${RupiahFormatter.format(deltaRp)}'
+        : RupiahFormatter.format(deltaRp);
+    final helperText = isEditing && parsedBalance != null && deltaRp != 0
+        ? '$formattedPreview • Change: $deltaText'
+        : formattedPreview;
+    final absoluteDeltaLabel = RupiahFormatter.format(deltaRp.abs());
+
     return AlertDialog(
-      title: Text(widget.existingAsset == null ? 'New Asset' : 'Edit Asset'),
+      title: Text(isEditing ? 'Edit Asset' : 'New Asset'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
@@ -143,14 +254,63 @@ class AssetFormDialogState extends State<AssetFormDialog> {
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: initialBalanceController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                controller: balanceController,
+                keyboardType: const TextInputType.numberWithOptions(signed: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
+                ],
                 onTapOutside: KeyboardDismiss.onTapOutside,
-                decoration: const InputDecoration(
-                  labelText: 'Initial Balance (Rp)',
+                onChanged: handleBalanceChanged,
+                decoration: InputDecoration(
+                  labelText:
+                      isEditing ? 'Current Balance (Rp)' : 'Initial Balance (Rp)',
+                  helperText: helperText,
                 ),
               ),
+              if (isEditing)
+                SmoothExpandable(
+                  visible: deltaRp != 0,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'How should this change be saved?',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        if (selectedType == AssetType.investment)
+                          buildBalanceModeOption(
+                            context: context,
+                            mode: AssetBalanceUpdateMode.valuationEvent,
+                            title: deltaRp > 0
+                                ? 'Asset Appreciation event'
+                                : 'Asset Depreciation event',
+                            subtitle:
+                                'Logs $absoluteDeltaLabel as unrealized market ${deltaRp > 0 ? 'gain' : 'loss'} without affecting spending or income.',
+                            onTap: selectValuationEventMode,
+                          ),
+                        buildBalanceModeOption(
+                          context: context,
+                          mode: AssetBalanceUpdateMode.adjustmentEvent,
+                          title: 'Adjustment event',
+                          subtitle:
+                              'Logs $absoluteDeltaLabel as a balance reconciliation event without affecting spending or income.',
+                          onTap: selectAdjustmentEventMode,
+                        ),
+                        buildBalanceModeOption(
+                          context: context,
+                          mode: AssetBalanceUpdateMode.directCorrection,
+                          title: 'Direct correction (no event)',
+                          subtitle:
+                              'Updates the opening balance directly without creating a ledger event.',
+                          onTap: selectDirectCorrectionMode,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               HierarchicalCategorySelector(
                 categories: widget.viewModel.ledger.categories,
