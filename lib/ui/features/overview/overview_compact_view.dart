@@ -31,6 +31,8 @@ class OverviewCompactView extends StatelessWidget {
         children: [
           NetWorthSummaryCard(viewModel: viewModel),
           const SizedBox(height: 12),
+          DailyBudgetsCard(viewModel: viewModel),
+          const SizedBox(height: 12),
           MonthlyCashFlowCard(viewModel: viewModel),
           const SizedBox(height: 12),
           AssetsSummaryCard(viewModel: viewModel),

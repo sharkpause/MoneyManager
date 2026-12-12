@@ -183,6 +183,37 @@ class JournalEntries extends Table {
   IntColumn get deletedAt => integer().named('deleted_at').nullable()();
 }
 
+@DataClassName('BudgetRow')
+@TableIndex(name: 'idx_budgets_category_id', columns: {#categoryID})
+class Budgets extends Table {
+  @override
+  String get tableName => 'budgets';
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => ['CHECK (monthly_limit_rp > 0)'];
+
+  TextColumn get id => text()();
+
+  TextColumn get name => text()();
+
+  TextColumn get categoryID =>
+      text().named('category_id').nullable().references(Categories, #id)();
+
+  IntColumn get monthlyLimitRp => integer().named('monthly_limit_rp')();
+
+  IntColumn get sortOrder =>
+      integer().named('sort_order').withDefault(const Constant(0))();
+
+  IntColumn get createdAt => integer().named('created_at')();
+
+  IntColumn get updatedAt => integer().named('updated_at')();
+
+  IntColumn get deletedAt => integer().named('deleted_at').nullable()();
+}
+
 @DataClassName('LocalSyncMetaRow')
 class LocalSyncMeta extends Table {
   @override

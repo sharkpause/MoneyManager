@@ -3,6 +3,7 @@ import 'package:rxdart/rxdart.dart';
 
 import '../../core/result/result.dart';
 import '../../domain/entities/asset.dart';
+import '../../domain/entities/budget.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/financial_event.dart';
 import '../../domain/entities/journal_entry.dart';
@@ -50,6 +51,13 @@ class DriftLedgerRepository implements LedgerRepository {
             ..where((table) => table.deletedAt.isNull())
             ..orderBy([(table) => OrderingTerm.desc(table.occurredAt)]))
           .get(),
+      (database.select(database.budgets)
+            ..where((table) => table.deletedAt.isNull())
+            ..orderBy([
+              (table) => OrderingTerm.asc(table.sortOrder),
+              (table) => OrderingTerm.asc(table.name),
+            ]))
+          .get(),
     ]);
 
     final allCategoryRows = results[0] as List<CategoryRow>;
@@ -74,6 +82,7 @@ class DriftLedgerRepository implements LedgerRepository {
       journalEntries: (results[4] as List<JournalEntryRow>)
           .map(mapJournalEntryRow)
           .toList(),
+      budgets: (results[5] as List<BudgetRow>).map(mapBudgetRow).toList(),
     );
   }
 
@@ -88,6 +97,7 @@ class DriftLedgerRepository implements LedgerRepository {
             database.obligations,
             database.events,
             database.journalEntries,
+            database.budgets,
           },
         )
         .watch()
@@ -356,6 +366,59 @@ class DriftLedgerRepository implements LedgerRepository {
   }
 
   @override
+  Future<Result<Budget>> saveBudget(Budget budget) async {
+    final trimmedName = budget.name.trim();
+    if (trimmedName.isEmpty) {
+      return const Err('Budget name cannot be empty.');
+    }
+    if (budget.monthlyLimitRp <= 0) {
+      return const Err('Monthly allocation must be strictly greater than zero.');
+    }
+    final categoryID = budget.categoryID;
+    if (categoryID != null) {
+      final ledger = await getLedgerData();
+      if (!ledger.categoriesByID.containsKey(categoryID)) {
+        return Err('Category "$categoryID" does not exist.');
+      }
+    }
+
+    try {
+      await database.into(database.budgets).insertOnConflictUpdate(
+            BudgetsCompanion(
+              id: Value(budget.id),
+              name: Value(trimmedName),
+              categoryID: Value(categoryID),
+              monthlyLimitRp: Value(budget.monthlyLimitRp),
+              sortOrder: Value(budget.sortOrder),
+              createdAt: Value(budget.createdAt),
+              updatedAt: Value(budget.updatedAt),
+              deletedAt: Value(budget.deletedAt),
+            ),
+          );
+      return Ok(budget.copyWith(name: trimmedName));
+    } catch (error) {
+      return Err('Failed to save budget.', error);
+    }
+  }
+
+  @override
+  Future<Result<void>> softDeleteBudget(
+    String id, {
+    int? deletedAtMilliseconds,
+  }) async {
+    return softDeleteRow(
+      table: database.budgets,
+      matchID: (table) => table.id.equals(id),
+      buildCompanion: (timestampMilliseconds) => BudgetsCompanion(
+        deletedAt: Value(timestampMilliseconds),
+        updatedAt: Value(timestampMilliseconds),
+      ),
+      deletedAtMilliseconds: deletedAtMilliseconds,
+      entityName: 'budget',
+    );
+  }
+
+  @override
   Future<String?> getLocalMeta(String key) async {
     final row = await (database.select(database.localSyncMeta)
           ..where((table) => table.key.equals(key)))
@@ -460,6 +523,17 @@ class DriftLedgerRepository implements LedgerRepository {
         eventID: row.eventID,
         assetID: row.assetID,
         obligationID: row.obligationID,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        deletedAt: row.deletedAt,
+      );
+
+  static Budget mapBudgetRow(BudgetRow row) => Budget(
+        id: row.id,
+        name: row.name,
+        categoryID: row.categoryID,
+        monthlyLimitRp: row.monthlyLimitRp,
+        sortOrder: row.sortOrder,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         deletedAt: row.deletedAt,

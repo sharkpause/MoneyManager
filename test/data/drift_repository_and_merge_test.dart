@@ -8,6 +8,7 @@ import 'package:money_manager/data/database/app_database.dart';
 import 'package:money_manager/data/repositories/drift_ledger_repository.dart';
 import 'package:money_manager/data/sync/database_merger.dart';
 import 'package:money_manager/domain/entities/asset.dart';
+import 'package:money_manager/domain/entities/budget.dart';
 import 'package:money_manager/domain/entities/category.dart';
 import 'package:money_manager/domain/entities/financial_event.dart';
 import 'package:money_manager/domain/entities/journal_entry.dart';
@@ -102,12 +103,33 @@ void main() {
       isA<Ok<JournalEntry>>(),
     );
 
+    const enjoymentBudget = Budget(
+      id: 'bgt-enjoy',
+      name: 'Enjoyments',
+      categoryID: 'cat-food',
+      monthlyLimitRp: 400000,
+      createdAt: 10,
+      updatedAt: 10,
+    );
+    expect(await repository.saveBudget(enjoymentBudget), isA<Ok<Budget>>());
+
     await pumpEventQueue();
     expect(emissions.last.categories.length, 1);
     expect(emissions.last.assets.length, 1);
     expect(emissions.last.obligations.length, 1);
     expect(emissions.last.events.length, 1);
     expect(emissions.last.journalEntries.length, 1);
+    expect(emissions.last.budgets.length, 1);
+
+    expect(
+      await repository.softDeleteBudget(
+        enjoymentBudget.id,
+        deletedAtMilliseconds: 150,
+      ),
+      isA<Ok<void>>(),
+    );
+    await pumpEventQueue();
+    expect(emissions.last.budgets, isEmpty);
 
     expect(
       await repository.softDeleteEvent(
@@ -204,6 +226,15 @@ void main() {
       deletedPhoneEvent.id,
       deletedAtMilliseconds: 90,
     );
+    const phoneBudget = Budget(
+      id: 'bgt-coffee',
+      name: 'Coffee',
+      categoryID: 'cat-child',
+      monthlyLimitRp: 350000,
+      createdAt: 10,
+      updatedAt: 80,
+    );
+    await phoneRepository.saveBudget(phoneBudget);
     await phoneRepository.setLocalMeta('device_id', 'phone-pixel');
 
     final snapshotFile = File(
@@ -221,6 +252,9 @@ void main() {
       expenseEvent.copyWith(title: () => 'Desktop Newer Title', updatedAt: 999),
     );
     await repository.saveEvent(deletedPhoneEvent);
+    await repository.saveBudget(
+      phoneBudget.copyWith(monthlyLimitRp: 250000, updatedAt: 20),
+    );
     await repository.setLocalMeta('device_id', 'desktop-linux');
 
     final merger = DatabaseMerger(database);
@@ -228,9 +262,11 @@ void main() {
     expect(mergeResult, isA<Ok<MergeSummary>>());
     final summary = (mergeResult as Ok<MergeSummary>).value;
     expect(summary.totalRowsApplied, greaterThan(0));
+    expect(summary.budgetsMerged, 1);
 
     final mergedLedger = await repository.getLedgerData();
     expect(mergedLedger.categoriesByID['cat-child']!.name, 'Coffee');
+    expect(mergedLedger.budgets.single.monthlyLimitRp, 350000);
     expect(
       mergedLedger.eventsByID['evt-exp']!.title,
       'Desktop Newer Title',

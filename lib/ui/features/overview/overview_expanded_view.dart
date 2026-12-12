@@ -45,7 +45,14 @@ class OverviewExpandedView extends StatelessWidget {
             ),
             const SizedBox(width: 16),
             Expanded(
-              child: ObligationsAndRecentCard(viewModel: viewModel),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DailyBudgetsCard(viewModel: viewModel),
+                  const SizedBox(height: 16),
+                  ObligationsAndRecentCard(viewModel: viewModel),
+                ],
+              ),
             ),
           ],
         ),

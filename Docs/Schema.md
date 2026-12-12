@@ -138,7 +138,24 @@ Stores free-text notes attached to an event, asset, or obligation (or standalone
 
 ---
 
-## 6. `local_sync_meta` *(Device-Local Only — Excluded From Merge)*
+## 6. `budgets`
+
+Stores user-defined monthly spending caps used by the Daily Budget Calculator on Overview (zero impact on ledger balances or reports).
+
+| Column | Type | Nullable | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | PK | UUID |
+| `name` | `TEXT` | `NOT NULL` | Display label (e.g., `Enjoyments`) |
+| `category_id` | `TEXT` | `NULL` | FK → `categories.id` (`NULL` = all monthly spending; non-null rolls up subcategories) |
+| `monthly_limit_rp` | `INTEGER` | `NOT NULL` | Strictly positive monthly allocation (`monthly_limit_rp > 0`) in whole Rupiah |
+| `sort_order` | `INTEGER` | `NOT NULL` | Default `0` |
+| `created_at` | `INTEGER` | `NOT NULL` | Epoch ms UTC |
+| `updated_at` | `INTEGER` | `NOT NULL` | Epoch ms UTC |
+| `deleted_at` | `INTEGER` | `NULL` | Epoch ms UTC (`NULL` = active) |
+
+---
+
+## 7. `local_sync_meta` *(Device-Local Only — Excluded From Merge)*
 
 A tiny key-value table used strictly by the local device to remember local settings and sync state (e.g., `last_drive_sync_at`, `drive_file_id`, `device_id`).
 
@@ -178,3 +195,4 @@ Because `from_asset_id` always means `-amount_rp` and `to_asset_id` always means
 * `events(related_event_id)` — cross-period `refund` attribution lookup
 * `categories(parent_id)` — category tree traversal
 * `journal_entries(event_id)`, `journal_entries(asset_id)`, `journal_entries(obligation_id)` — attached notes lookup
+* `budgets(category_id)` — category-scoped daily budget lookup

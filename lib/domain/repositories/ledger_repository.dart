@@ -1,5 +1,6 @@
 import '../../core/result/result.dart';
 import '../entities/asset.dart';
+import '../entities/budget.dart';
 import '../entities/category.dart';
 import '../entities/financial_event.dart';
 import '../entities/journal_entry.dart';
@@ -33,6 +34,13 @@ abstract class LedgerRepository {
   Future<Result<JournalEntry>> saveJournalEntry(JournalEntry entry);
 
   Future<Result<void>> softDeleteJournalEntry(
+    String id, {
+    int? deletedAtMilliseconds,
+  });
+
+  Future<Result<Budget>> saveBudget(Budget budget);
+
+  Future<Result<void>> softDeleteBudget(
     String id, {
     int? deletedAtMilliseconds,
   });

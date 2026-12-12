@@ -12,6 +12,7 @@ class MergeSummary {
     required this.obligationsMerged,
     required this.eventsMerged,
     required this.journalEntriesMerged,
+    this.budgetsMerged = 0,
   });
 
   final int categoriesMerged;
@@ -19,13 +20,15 @@ class MergeSummary {
   final int obligationsMerged;
   final int eventsMerged;
   final int journalEntriesMerged;
+  final int budgetsMerged;
 
   int get totalRowsApplied =>
       categoriesMerged +
       assetsMerged +
       obligationsMerged +
       eventsMerged +
-      journalEntriesMerged;
+      journalEntriesMerged +
+      budgetsMerged;
 }
 
 class DatabaseMerger {
@@ -109,6 +112,17 @@ class DatabaseMerger {
     'deleted_at',
   ];
 
+  static const budgetColumns = [
+    'id',
+    'name',
+    'category_id',
+    'monthly_limit_rp',
+    'sort_order',
+    'created_at',
+    'updated_at',
+    'deleted_at',
+  ];
+
   Future<Result<MergeSummary>> mergeFromFile(File incomingFile) async {
     if (!incomingFile.existsSync()) {
       return Err('Incoming database file does not exist: ${incomingFile.path}');
@@ -167,6 +181,14 @@ class DatabaseMerger {
           columns: journalEntryColumns,
           targetTable: database.journalEntries,
         );
+        // Optional so schema v1 .db snapshots still merge cleanly.
+        final budgetsMerged = existingTables.contains('budgets')
+            ? await mergeTable(
+                tableName: 'budgets',
+                columns: budgetColumns,
+                targetTable: database.budgets,
+              )
+            : 0;
 
         summary = MergeSummary(
           categoriesMerged: categoriesMerged,
@@ -174,6 +196,7 @@ class DatabaseMerger {
           obligationsMerged: obligationsMerged,
           eventsMerged: eventsMerged,
           journalEntriesMerged: journalEntriesMerged,
+          budgetsMerged: budgetsMerged,
         );
       });
 

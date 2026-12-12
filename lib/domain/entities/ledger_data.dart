@@ -1,4 +1,5 @@
 import 'asset.dart';
+import 'budget.dart';
 import 'category.dart';
 import 'financial_event.dart';
 import 'journal_entry.dart';
@@ -12,12 +13,14 @@ class LedgerData {
     required List<Obligation> obligations,
     required List<FinancialEvent> events,
     required List<JournalEntry> journalEntries,
+    List<Budget> budgets = const [],
   })  : categories = List.unmodifiable(categories),
         deletedCategories = List.unmodifiable(deletedCategories),
         assets = List.unmodifiable(assets),
         obligations = List.unmodifiable(obligations),
         events = List.unmodifiable(events),
-        journalEntries = List.unmodifiable(journalEntries);
+        journalEntries = List.unmodifiable(journalEntries),
+        budgets = List.unmodifiable(budgets);
 
   LedgerData.empty()
       : categories = const [],
@@ -25,7 +28,8 @@ class LedgerData {
         assets = const [],
         obligations = const [],
         events = const [],
-        journalEntries = const [];
+        journalEntries = const [],
+        budgets = const [];
 
   final List<Category> categories;
   final List<Category> deletedCategories;
@@ -33,6 +37,7 @@ class LedgerData {
   final List<Obligation> obligations;
   final List<FinancialEvent> events;
   final List<JournalEntry> journalEntries;
+  final List<Budget> budgets;
 
   late final Map<String, Category> categoriesByID = Map.unmodifiable({
     for (final category in categories) category.id: category,
