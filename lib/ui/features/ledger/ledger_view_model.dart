@@ -14,6 +14,7 @@ import '../../../domain/reports/open_obligations_report.dart';
 import '../../../domain/reports/period_resolver.dart';
 import '../../../domain/reports/snapshot_projector.dart';
 import '../../../domain/repositories/ledger_repository.dart';
+import '../../../domain/validators/event_validator.dart';
 
 enum LedgerSection {
   events,
@@ -218,6 +219,10 @@ class LedgerViewModel extends ChangeNotifier {
     return ledger.obligationsByID[obligationID]?.name ?? 'Unknown obligation';
   }
 
+  int remainingObligationRp(String obligationID) {
+    return snapshot.obligationBalancesRp[obligationID] ?? 0;
+  }
+
   int remainingRefundableRp(
     String targetEventID, {
     String? excludingEventID,
@@ -270,6 +275,81 @@ class LedgerViewModel extends ChangeNotifier {
       notifyListeners();
     }
     return saveResult;
+  }
+
+  Future<Result<FinancialEvent>> saveReimbursementWithTip({
+    required FinancialEvent reimbursementDraft,
+    required String? tipCategoryID,
+    String? initialJournalContent,
+  }) async {
+    final obligationID = reimbursementDraft.obligationID;
+    final remainingRp =
+        obligationID == null ? 0 : remainingObligationRp(obligationID);
+    if (reimbursementDraft.type != EventType.reimbursement ||
+        remainingRp <= 0 ||
+        reimbursementDraft.amountRp <= remainingRp) {
+      return saveEvent(
+        reimbursementDraft,
+        initialJournalContent: initialJournalContent,
+      );
+    }
+
+    final tipAmountRp = reimbursementDraft.amountRp - remainingRp;
+    if (tipCategoryID == null) {
+      return const Err('Select a category for the tip income event.');
+    }
+
+    final reimbursementEvent = reimbursementDraft.copyWith(amountRp: remainingRp);
+    final baseTitle = reimbursementDraft.title?.trim() ?? '';
+    final fallbackObligationName = obligationName(obligationID).trim();
+    final tipTitle = baseTitle.isNotEmpty
+        ? '$baseTitle (Tip)'
+        : fallbackObligationName.isNotEmpty
+            ? '$fallbackObligationName Tip'
+            : 'Reimbursement Tip';
+
+    final tipIncomeEvent = FinancialEvent(
+      id: generateID(),
+      type: EventType.income,
+      amountRp: tipAmountRp,
+      occurredAt: reimbursementDraft.occurredAt,
+      title: tipTitle,
+      toAssetID: reimbursementDraft.toAssetID,
+      categoryID: tipCategoryID,
+      createdAt: reimbursementDraft.createdAt,
+      updatedAt: reimbursementDraft.updatedAt,
+    );
+
+    final reimbursementValidation =
+        EventValidator.validate(reimbursementEvent, ledger);
+    if (reimbursementValidation is Err<void>) {
+      return Err(
+        reimbursementValidation.message,
+        reimbursementValidation.cause,
+      );
+    }
+
+    final tipValidation = EventValidator.validate(tipIncomeEvent, ledger);
+    if (tipValidation is Err<void>) {
+      return Err(tipValidation.message, tipValidation.cause);
+    }
+
+    final reimbursementResult = await saveEvent(
+      reimbursementEvent,
+      initialJournalContent: initialJournalContent,
+    );
+    if (reimbursementResult is Err<FinancialEvent>) {
+      return reimbursementResult;
+    }
+
+    final tipResult = await ledgerRepository.saveEvent(tipIncomeEvent);
+    if (tipResult is Err<FinancialEvent>) {
+      return Err(tipResult.message, tipResult.cause);
+    }
+
+    selectedEventID = reimbursementEvent.id;
+    notifyListeners();
+    return reimbursementResult;
   }
 
   Future<Result<void>> deleteEvent(String eventID) async {

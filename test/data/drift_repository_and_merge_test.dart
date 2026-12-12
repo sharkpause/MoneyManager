@@ -275,4 +275,46 @@ void main() {
     expect(mergedLedger.eventsByID.containsKey('evt-del'), isFalse);
     expect(await repository.getLocalMeta('device_id'), 'desktop-linux');
   });
+
+  test(
+      'AppDatabase.resolveConfiguredDatabasePath supports files, directories, and tilde expansion',
+      () {
+    expect(
+      AppDatabase.resolveConfiguredDatabasePath(environment: const {}),
+      isNull,
+    );
+    expect(
+      AppDatabase.resolveConfiguredDatabasePath(
+        environment: const {'MONEY_MANAGER_DB_PATH': '   '},
+      ),
+      isNull,
+    );
+    expect(
+      AppDatabase.resolveConfiguredDatabasePath(
+        environment: const {
+          'HOME': '/home/tester',
+          'MONEY_MANAGER_DB_PATH': '~/Finance/MoneyManager',
+        },
+      ),
+      '/home/tester/Finance/MoneyManager/money_manager.sqlite',
+    );
+    expect(
+      AppDatabase.resolveConfiguredDatabasePath(
+        environment: const {
+          'HOME': '/home/tester',
+          'MONEY_MANAGER_DB_PATH': '~/Finance/ledger.db',
+        },
+      ),
+      '/home/tester/Finance/ledger.db',
+    );
+    expect(
+      AppDatabase.resolveConfiguredDatabasePath(
+        environment: const {
+          'HOME': '/home/tester',
+          'MONEY_MANAGER_DB_PATH': '/var/data/personal.sqlite',
+        },
+      ),
+      '/var/data/personal.sqlite',
+    );
+  });
 }

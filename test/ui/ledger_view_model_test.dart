@@ -437,4 +437,182 @@ void main() {
     expect(viewModel.ledger.assetsByID['acc-cash']!.initialBalanceRp, 650000);
     expect(viewModel.ledger.events.length, 3);
   });
+
+  test('saveReimbursementWithTip splits overpayment into reimbursement and income atomically',
+      () async {
+    final dependencies = AppDependencies.inMemory();
+    addTearDown(dependencies.dispose);
+
+    var currentTick = 4000;
+    final viewModel = LedgerViewModel(
+      ledgerRepository: dependencies.ledgerRepository,
+      clockMilliseconds: () => currentTick++,
+    );
+    addTearDown(viewModel.dispose);
+    await pumpEventQueue();
+
+    const cashAsset = Asset(
+      id: 'acc-cash',
+      name: 'Cash',
+      type: AssetType.account,
+      initialBalanceRp: 500000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const bcaAsset = Asset(
+      id: 'acc-bca',
+      name: 'BCA',
+      type: AssetType.account,
+      initialBalanceRp: 1000000,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const dinnerReceivable = Obligation(
+      id: 'ob-dinner',
+      name: 'Friend Dinner Split',
+      direction: ObligationDirection.owedToMe,
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const tipCategory = Category(
+      id: 'cat-tip',
+      name: 'Bonus & Tips',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    const temporaryAdvance = FinancialEvent(
+      id: 'evt-advance',
+      type: EventType.temporaryExpense,
+      amountRp: 50000,
+      occurredAt: 5000,
+      title: 'Covered dinner',
+      fromAssetID: 'acc-cash',
+      obligationID: 'ob-dinner',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+
+    await viewModel.saveAsset(cashAsset);
+    await viewModel.saveAsset(bcaAsset);
+    await viewModel.saveObligation(dinnerReceivable);
+    await viewModel.saveCategory(tipCategory);
+    await viewModel.saveEvent(temporaryAdvance);
+    await pumpEventQueue();
+
+    expect(viewModel.remainingObligationRp('ob-dinner'), 50000);
+    expect(viewModel.snapshot.currentNetWorthRp, 1500000);
+
+    // Rejecting missing tip category must leave database untouched (no partial reimbursement).
+    const invalidDraft = FinancialEvent(
+      id: 'evt-reimburse-fail',
+      type: EventType.reimbursement,
+      amountRp: 55000,
+      occurredAt: 6000,
+      title: 'Dinner payback',
+      toAssetID: 'acc-bca',
+      obligationID: 'ob-dinner',
+      createdAt: 200,
+      updatedAt: 200,
+    );
+    expect(
+      await viewModel.saveReimbursementWithTip(
+        reimbursementDraft: invalidDraft,
+        tipCategoryID: null,
+      ),
+      isA<Err<FinancialEvent>>(),
+    );
+    await pumpEventQueue();
+    expect(viewModel.ledger.events.length, 1);
+    expect(viewModel.remainingObligationRp('ob-dinner'), 50000);
+
+    // Overpayment splits cleanly into 50k reimbursement + 5k income to BCA.
+    const validOverpaymentDraft = FinancialEvent(
+      id: 'evt-reimburse-ok',
+      type: EventType.reimbursement,
+      amountRp: 55000,
+      occurredAt: 7000,
+      title: 'Dinner payback',
+      toAssetID: 'acc-bca',
+      obligationID: 'ob-dinner',
+      createdAt: 300,
+      updatedAt: 300,
+    );
+    expect(
+      await viewModel.saveReimbursementWithTip(
+        reimbursementDraft: validOverpaymentDraft,
+        tipCategoryID: 'cat-tip',
+        initialJournalContent: 'Paid via transfer with tip',
+      ),
+      isA<Ok<FinancialEvent>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.snapshot.assetBalancesRp['acc-cash'], 450000);
+    expect(viewModel.snapshot.assetBalancesRp['acc-bca'], 1055000);
+    expect(viewModel.remainingObligationRp('ob-dinner'), 0);
+    expect(viewModel.snapshot.currentNetWorthRp, 1505000);
+    expect(viewModel.ledger.events.length, 3);
+
+    final reimbursementEvent = viewModel.ledger.eventsByID['evt-reimburse-ok']!;
+    expect(reimbursementEvent.type, EventType.reimbursement);
+    expect(reimbursementEvent.amountRp, 50000);
+    expect(reimbursementEvent.toAssetID, 'acc-bca');
+    expect(reimbursementEvent.obligationID, 'ob-dinner');
+    expect(viewModel.entriesForEvent('evt-reimburse-ok').length, 1);
+
+    final tipEvents = viewModel.ledger.events
+        .where((event) => event.type == EventType.income)
+        .toList();
+    expect(tipEvents.length, 1);
+    expect(tipEvents.single.amountRp, 5000);
+    expect(tipEvents.single.title, 'Dinner payback (Tip)');
+    expect(tipEvents.single.categoryID, 'cat-tip');
+    expect(tipEvents.single.toAssetID, 'acc-bca');
+    expect(tipEvents.single.obligationID, isNull);
+
+    // Partial or exact reimbursement emits only one reimbursement event and no income event.
+    const secondReceivable = Obligation(
+      id: 'ob-taxi',
+      name: 'Taxi Split',
+      direction: ObligationDirection.owedToMe,
+      createdAt: 400,
+      updatedAt: 400,
+    );
+    const taxiAdvance = FinancialEvent(
+      id: 'evt-taxi-advance',
+      type: EventType.temporaryExpense,
+      amountRp: 40000,
+      occurredAt: 8000,
+      fromAssetID: 'acc-cash',
+      obligationID: 'ob-taxi',
+      createdAt: 400,
+      updatedAt: 400,
+    );
+    await viewModel.saveObligation(secondReceivable);
+    await viewModel.saveEvent(taxiAdvance);
+    await pumpEventQueue();
+
+    const partialReimbursement = FinancialEvent(
+      id: 'evt-taxi-partial',
+      type: EventType.reimbursement,
+      amountRp: 25000,
+      occurredAt: 9000,
+      toAssetID: 'acc-bca',
+      obligationID: 'ob-taxi',
+      createdAt: 500,
+      updatedAt: 500,
+    );
+    expect(
+      await viewModel.saveReimbursementWithTip(
+        reimbursementDraft: partialReimbursement,
+        tipCategoryID: 'cat-tip',
+      ),
+      isA<Ok<FinancialEvent>>(),
+    );
+    await pumpEventQueue();
+
+    expect(viewModel.remainingObligationRp('ob-taxi'), 15000);
+    expect(viewModel.ledger.events.where((event) => event.type == EventType.income).length, 1);
+    expect(viewModel.ledger.eventsByID['evt-taxi-partial']?.amountRp, 25000);
+  });
 }

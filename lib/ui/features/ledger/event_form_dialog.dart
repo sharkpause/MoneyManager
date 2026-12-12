@@ -41,6 +41,7 @@ class EventFormDialogState extends State<EventFormDialog> {
   String? toAssetID;
   String? obligationID;
   String? categoryID;
+  String? tipCategoryID;
   String? relatedEventID;
   String? errorMessage;
   bool isSaving = false;
@@ -172,6 +173,7 @@ class EventFormDialogState extends State<EventFormDialog> {
       if (!needsFromAsset) fromAssetID = null;
       if (!needsToAsset) toAssetID = null;
       if (expectedObligationDirection == null) obligationID = null;
+      if (nextType != EventType.reimbursement) tipCategoryID = null;
       if (!needsRelatedEvent) relatedEventID = null;
     });
   }
@@ -205,6 +207,13 @@ class EventFormDialogState extends State<EventFormDialog> {
 
   void handleCategoryChanged(String? value) {
     setState(() => categoryID = value);
+  }
+
+  void handleTipCategoryChanged(String? value) {
+    setState(() {
+      tipCategoryID = value;
+      errorMessage = null;
+    });
   }
 
   void handleRelatedEventChanged(String? value) {
@@ -269,10 +278,26 @@ class EventFormDialogState extends State<EventFormDialog> {
       updatedAt: nowMilliseconds,
     );
 
-    final result = await widget.viewModel.saveEvent(
-      event,
-      initialJournalContent: existing == null ? journalController.text : null,
-    );
+    final existingObligationID = obligationID;
+    final remainingObligationRp = existingObligationID == null
+        ? 0
+        : widget.viewModel.remainingObligationRp(existingObligationID);
+    final shouldSplitTip = existing == null &&
+        selectedType == EventType.reimbursement &&
+        existingObligationID != null &&
+        remainingObligationRp > 0 &&
+        parsedAmount > remainingObligationRp;
+
+    final result = shouldSplitTip
+        ? await widget.viewModel.saveReimbursementWithTip(
+            reimbursementDraft: event,
+            tipCategoryID: tipCategoryID,
+            initialJournalContent: journalController.text,
+          )
+        : await widget.viewModel.saveEvent(
+            event,
+            initialJournalContent: existing == null ? journalController.text : null,
+          );
 
     if (!mounted) return;
 
@@ -307,6 +332,20 @@ class EventFormDialogState extends State<EventFormDialog> {
     final safeObligationID = obligationOptions.any((item) => item.id == obligationID)
         ? obligationID
         : null;
+
+    final remainingReceivableRp = !isEditing &&
+            selectedType == EventType.reimbursement &&
+            safeObligationID != null
+        ? widget.viewModel.remainingObligationRp(safeObligationID)
+        : 0;
+    final tipAmountRp = remainingReceivableRp > 0 &&
+            parsedPreviewAmount != null &&
+            parsedPreviewAmount > remainingReceivableRp
+        ? parsedPreviewAmount - remainingReceivableRp
+        : 0;
+    final shouldSplitTip = tipAmountRp > 0;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
     final refundTargets = refundableEvents();
     final safeRelatedEventID = refundTargets.any((event) => event.id == relatedEventID)
@@ -450,10 +489,63 @@ class EventFormDialogState extends State<EventFormDialog> {
                       for (final obligation in obligationOptions)
                         DropdownMenuItem(
                           value: obligation.id,
-                          child: Text(obligation.name, overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            '${obligation.name} (${RupiahFormatter.format(widget.viewModel.remainingObligationRp(obligation.id))} left)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
                     onChanged: handleObligationChanged,
+                  ),
+                ),
+              ),
+              SmoothExpandable(
+                visible: shouldSplitTip,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.call_split_outlined,
+                              size: 18,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Automatic tip split',
+                              style: textTheme.titleSmall,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Reimbursement: ${RupiahFormatter.format(remainingReceivableRp)} (settles receivable)',
+                          style: textTheme.bodySmall,
+                        ),
+                        Text(
+                          'Tip (Income): ${RupiahFormatter.format(tipAmountRp)} → same To Asset',
+                          style: textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        HierarchicalCategorySelector(
+                          categories: widget.viewModel.ledger.categories,
+                          selectedCategoryID: tipCategoryID,
+                          labelText: 'Tip Income Category *',
+                          allowNull: false,
+                          nullLabel: 'Select tip category',
+                          onChanged: handleTipCategoryChanged,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
