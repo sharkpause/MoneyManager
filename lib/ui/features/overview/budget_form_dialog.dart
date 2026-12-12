@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/formatters/rupiah_formatter.dart';
 import '../../../core/result/result.dart';
@@ -8,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
+import '../../core/widgets/rupiah_input_field.dart';
 import 'overview_view_model.dart';
 
 class BudgetFormDialog extends StatefulWidget {
@@ -40,7 +40,9 @@ class BudgetFormDialogState extends State<BudgetFormDialog> {
     selectedCategoryID = existing?.categoryID;
     nameController = TextEditingController(text: existing?.name ?? '');
     limitController = TextEditingController(
-      text: existing != null ? existing.monthlyLimitRp.toString() : '',
+      text: existing != null
+          ? RupiahFormatter.formatDigits(existing.monthlyLimitRp)
+          : '',
     );
   }
 
@@ -85,7 +87,7 @@ class BudgetFormDialogState extends State<BudgetFormDialog> {
       return;
     }
 
-    final monthlyLimitRp = int.tryParse(limitController.text.trim());
+    final monthlyLimitRp = RupiahFormatter.tryParse(limitController.text);
     if (monthlyLimitRp == null || monthlyLimitRp <= 0) {
       setState(
         () => errorMessage = 'Monthly allocation must be greater than zero.',
@@ -182,7 +184,7 @@ class BudgetFormDialogState extends State<BudgetFormDialog> {
   Widget build(BuildContext context) {
     final existing = widget.existingBudget;
     final isEditing = existing != null;
-    final parsedLimitRp = int.tryParse(limitController.text.trim());
+    final parsedLimitRp = RupiahFormatter.tryParse(limitController.text);
     final spentThisMonthRp =
         widget.viewModel.currentMonthSpentForCategory(selectedCategoryID);
 
@@ -211,18 +213,10 @@ class BudgetFormDialogState extends State<BudgetFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              RupiahInputField(
                 controller: limitController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onTapOutside: KeyboardDismiss.onTapOutside,
+                labelText: 'Monthly Allocation (Rp)',
                 onChanged: handleLimitChanged,
-                decoration: InputDecoration(
-                  labelText: 'Monthly Allocation (Rp)',
-                  helperText: parsedLimitRp != null && parsedLimitRp > 0
-                      ? RupiahFormatter.format(parsedLimitRp)
-                      : 'Whole Rupiah integer (e.g. 400000)',
-                ),
               ),
               const SizedBox(height: 12),
               buildLivePreviewCard(

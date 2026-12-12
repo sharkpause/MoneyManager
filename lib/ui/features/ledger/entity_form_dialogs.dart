@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/formatters/rupiah_formatter.dart';
 import '../../../core/result/result.dart';
@@ -11,6 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
+import '../../core/widgets/rupiah_input_field.dart';
 import 'ledger_view_model.dart';
 
 class AssetFormDialog extends StatefulWidget {
@@ -53,7 +53,7 @@ class AssetFormDialogState extends State<AssetFormDialog> {
         : AssetBalanceUpdateMode.adjustmentEvent;
     nameController = TextEditingController(text: existing?.name ?? '');
     balanceController = TextEditingController(
-      text: startingBalanceRp.toString(),
+      text: RupiahFormatter.formatDigits(startingBalanceRp),
     );
   }
 
@@ -110,7 +110,7 @@ class AssetFormDialogState extends State<AssetFormDialog> {
       return;
     }
 
-    final parsedBalance = int.tryParse(balanceController.text.trim());
+    final parsedBalance = RupiahFormatter.tryParse(balanceController.text);
     if (parsedBalance == null) {
       setState(() => errorMessage = 'Enter a valid whole Rupiah amount.');
       return;
@@ -207,18 +207,15 @@ class AssetFormDialogState extends State<AssetFormDialog> {
   Widget build(BuildContext context) {
     final existing = widget.existingAsset;
     final isEditing = existing != null;
-    final parsedBalance = int.tryParse(balanceController.text.trim());
+    final parsedBalance = RupiahFormatter.tryParse(balanceController.text);
     final deltaRp =
         isEditing && parsedBalance != null ? parsedBalance - startingBalanceRp : 0;
-    final formattedPreview = parsedBalance != null
-        ? RupiahFormatter.format(parsedBalance)
-        : 'Whole Rupiah integer (e.g. 19000000)';
     final deltaText = deltaRp > 0
         ? '+${RupiahFormatter.format(deltaRp)}'
         : RupiahFormatter.format(deltaRp);
     final helperText = isEditing && parsedBalance != null && deltaRp != 0
-        ? '$formattedPreview • Change: $deltaText'
-        : formattedPreview;
+        ? 'Change: $deltaText'
+        : null;
     final absoluteDeltaLabel = RupiahFormatter.format(deltaRp.abs());
 
     return AlertDialog(
@@ -253,19 +250,13 @@ class AssetFormDialogState extends State<AssetFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              RupiahInputField(
                 controller: balanceController,
-                keyboardType: const TextInputType.numberWithOptions(signed: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^-?\d*')),
-                ],
-                onTapOutside: KeyboardDismiss.onTapOutside,
+                labelText:
+                    isEditing ? 'Current Balance (Rp)' : 'Initial Balance (Rp)',
+                allowNegative: true,
+                helperText: helperText,
                 onChanged: handleBalanceChanged,
-                decoration: InputDecoration(
-                  labelText:
-                      isEditing ? 'Current Balance (Rp)' : 'Initial Balance (Rp)',
-                  helperText: helperText,
-                ),
               ),
               if (isEditing)
                 SmoothExpandable(
@@ -381,7 +372,7 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
     counterpartyController =
         TextEditingController(text: existing?.counterparty ?? '');
     initialAmountController = TextEditingController(
-      text: (existing?.initialAmountRp ?? 0).toString(),
+      text: RupiahFormatter.formatDigits(existing?.initialAmountRp ?? 0),
     );
   }
 
@@ -414,7 +405,7 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
     }
 
     final initialAmount =
-        int.tryParse(initialAmountController.text.trim()) ?? 0;
+        RupiahFormatter.tryParse(initialAmountController.text) ?? 0;
     final counterpartyText = counterpartyController.text.trim();
     final nowMilliseconds = widget.viewModel.clockMilliseconds();
     final existing = widget.existingObligation;
@@ -492,14 +483,9 @@ class ObligationFormDialogState extends State<ObligationFormDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
+              RupiahInputField(
                 controller: initialAmountController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onTapOutside: KeyboardDismiss.onTapOutside,
-                decoration: const InputDecoration(
-                  labelText: 'Initial Balance (Rp)',
-                ),
+                labelText: 'Initial Balance (Rp)',
               ),
               const SizedBox(height: 12),
               HierarchicalCategorySelector(

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/formatters/rupiah_formatter.dart';
 import '../../../core/result/result.dart';
@@ -11,6 +10,7 @@ import '../../core/widgets/event_presentation.dart';
 import '../../core/widgets/hierarchical_category_selector.dart';
 import '../../core/widgets/keyboard_dismiss.dart';
 import '../../core/widgets/motion_widgets.dart';
+import '../../core/widgets/rupiah_input_field.dart';
 import 'ledger_view_model.dart';
 
 class EventFormDialog extends StatefulWidget {
@@ -67,7 +67,7 @@ class EventFormDialogState extends State<EventFormDialog> {
 
     final initialAmount = existing?.amountRp ?? widget.initialAmountRp;
     amountController = TextEditingController(
-      text: initialAmount != null ? initialAmount.toString() : '',
+      text: initialAmount != null ? RupiahFormatter.formatDigits(initialAmount) : '',
     );
     titleController = TextEditingController(text: existing?.title ?? '');
     journalController = TextEditingController();
@@ -248,7 +248,7 @@ class EventFormDialogState extends State<EventFormDialog> {
   }
 
   Future<void> submitEvent() async {
-    final parsedAmount = int.tryParse(amountController.text.trim());
+    final parsedAmount = RupiahFormatter.tryParse(amountController.text);
     if (parsedAmount == null || parsedAmount <= 0) {
       setState(() => errorMessage = 'Enter a whole Rupiah amount above 0.');
       return;
@@ -315,10 +315,7 @@ class EventFormDialogState extends State<EventFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.existingEvent != null;
-    final parsedPreviewAmount = int.tryParse(amountController.text.trim());
-    final amountHelperText = parsedPreviewAmount != null && parsedPreviewAmount > 0
-        ? RupiahFormatter.format(parsedPreviewAmount)
-        : 'Whole Rupiah integer (e.g. 50000)';
+    final parsedPreviewAmount = RupiahFormatter.tryParse(amountController.text);
 
     final fromOptions = filteredAssets(expectedFromAssetType);
     final safeFromAssetID = fromOptions.any((asset) => asset.id == fromAssetID)
@@ -404,12 +401,9 @@ class EventFormDialogState extends State<EventFormDialog> {
                   ),
                 ),
               ),
-              TextField(
+              RupiahInputField(
                 controller: amountController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(labelText: 'Amount (Rp)', helperText: amountHelperText),
-                onTapOutside: KeyboardDismiss.onTapOutside,
+                labelText: 'Amount (Rp)',
                 onChanged: handleAmountChanged,
               ),
               const SizedBox(height: 12),
