@@ -138,10 +138,14 @@ class RupiahInputField extends StatelessWidget {
   Future<void> openCalculator(BuildContext context) async {
     FocusManager.instance.primaryFocus?.unfocus();
     final initialAmountRp = RupiahFormatter.tryParse(controller.text);
-    final calculatedRp = await showDialog<int>(
+    final calculatedRp = await showModalBottomSheet<int>(
       context: context,
-      builder: (dialogContext) =>
-          RupiahCalculatorDialog(initialAmountRp: initialAmountRp, allowNegative: allowNegative),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (sheetContext) =>
+          RupiahCalculatorSheet(initialAmountRp: initialAmountRp, allowNegative: allowNegative),
     );
     if (calculatedRp == null) return;
 
@@ -183,17 +187,17 @@ class RupiahInputField extends StatelessWidget {
   }
 }
 
-class RupiahCalculatorDialog extends StatefulWidget {
-  const RupiahCalculatorDialog({super.key, this.initialAmountRp, this.allowNegative = false});
+class RupiahCalculatorSheet extends StatefulWidget {
+  const RupiahCalculatorSheet({super.key, this.initialAmountRp, this.allowNegative = false});
 
   final int? initialAmountRp;
   final bool allowNegative;
 
   @override
-  State<RupiahCalculatorDialog> createState() => RupiahCalculatorDialogState();
+  State<RupiahCalculatorSheet> createState() => RupiahCalculatorSheetState();
 }
 
-class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
+class RupiahCalculatorSheetState extends State<RupiahCalculatorSheet> {
   late String rawExpression;
 
   @override
@@ -303,7 +307,7 @@ class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
     });
   }
 
-  void cancelDialog() {
+  void cancelSheet() {
     Navigator.of(context).pop();
   }
 
@@ -319,6 +323,10 @@ class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
       return KeyEventResult.ignored;
     }
     final logicalKey = event.logicalKey;
+    if (logicalKey == LogicalKeyboardKey.escape) {
+      cancelSheet();
+      return KeyEventResult.handled;
+    }
     if (logicalKey == LogicalKeyboardKey.backspace) {
       backspaceExpression();
       return KeyEventResult.handled;
@@ -387,9 +395,9 @@ class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
           style: FilledButton.styleFrom(
             backgroundColor: backgroundColor,
             foregroundColor: foregroundColor,
-            minimumSize: const Size(0, 56),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            minimumSize: const Size(0, 64),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           ),
           onPressed: onPressed,
           child: FittedBox(
@@ -398,7 +406,7 @@ class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
               label,
               style: Theme.of(
                 context,
-              ).textTheme.titleLarge?.copyWith(color: foregroundColor, fontWeight: FontWeight.w600),
+              ).textTheme.headlineSmall?.copyWith(color: foregroundColor, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -432,175 +440,190 @@ class RupiahCalculatorDialogState extends State<RupiahCalculatorDialog> {
     return Focus(
       autofocus: true,
       onKeyEvent: handleKeyEvent,
-      child: AlertDialog(
-        title: const Text('Amount Calculator'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      reverse: true,
+                    TextButton(onPressed: cancelSheet, child: const Text('Cancel')),
+                    Expanded(
                       child: Text(
-                        RupiahCalculatorEngine.formatExpressionForDisplay(rawExpression),
-                        style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
+                        'Calculator',
+                        textAlign: TextAlign.center,
+                        style: textTheme.titleMedium,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      previewText,
-                      textAlign: TextAlign.end,
-                      style: textTheme.headlineSmall?.copyWith(
-                        color: previewColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    FilledButton(
+                      onPressed: canApply ? applyResult : null,
+                      child: const Text('Apply'),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  buildKeypadButton(
-                    context: context,
-                    label: 'C',
-                    isOperator: true,
-                    onPressed: clearExpression,
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '%',
-                    isOperator: true,
-                    onPressed: appendPercent,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: Text(
+                          RupiahCalculatorEngine.formatExpressionForDisplay(rawExpression),
+                          style: textTheme.titleMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        previewText,
+                        textAlign: TextAlign.end,
+                        style: textTheme.headlineMedium?.copyWith(
+                          color: previewColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '⌫',
-                    isOperator: true,
-                    onPressed: backspaceExpression,
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '÷',
-                    isOperator: true,
-                    onPressed: () => appendOperator('/'),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  buildKeypadButton(
-                    context: context,
-                    label: '1',
-                    onPressed: () => appendDigits('1'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '2',
-                    onPressed: () => appendDigits('2'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '3',
-                    onPressed: () => appendDigits('3'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '×',
-                    isOperator: true,
-                    onPressed: () => appendOperator('*'),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  buildKeypadButton(
-                    context: context,
-                    label: '4',
-                    onPressed: () => appendDigits('4'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '5',
-                    onPressed: () => appendDigits('5'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '6',
-                    onPressed: () => appendDigits('6'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '−',
-                    isOperator: true,
-                    onPressed: () => appendOperator('-'),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  buildKeypadButton(
-                    context: context,
-                    label: '7',
-                    onPressed: () => appendDigits('7'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '8',
-                    onPressed: () => appendDigits('8'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '9',
-                    onPressed: () => appendDigits('9'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '+',
-                    isOperator: true,
-                    onPressed: () => appendOperator('+'),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  buildKeypadButton(
-                    context: context,
-                    label: '000',
-                    onPressed: () => appendDigits('000'),
-                  ),
-                  buildKeypadButton(
-                    context: context,
-                    label: '0',
-                    onPressed: () => appendDigits('0'),
-                  ),
-                  buildKeypadButton(context: context, label: '.', onPressed: appendDecimalPoint),
-                  buildKeypadButton(
-                    context: context,
-                    label: '=',
-                    isPrimary: true,
-                    onPressed: commitEvaluation,
-                  ),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    buildKeypadButton(
+                      context: context,
+                      label: 'C',
+                      isOperator: true,
+                      onPressed: clearExpression,
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '%',
+                      isOperator: true,
+                      onPressed: appendPercent,
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '⌫',
+                      isOperator: true,
+                      onPressed: backspaceExpression,
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '÷',
+                      isOperator: true,
+                      onPressed: () => appendOperator('/'),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    buildKeypadButton(
+                      context: context,
+                      label: '1',
+                      onPressed: () => appendDigits('1'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '2',
+                      onPressed: () => appendDigits('2'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '3',
+                      onPressed: () => appendDigits('3'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '×',
+                      isOperator: true,
+                      onPressed: () => appendOperator('*'),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    buildKeypadButton(
+                      context: context,
+                      label: '4',
+                      onPressed: () => appendDigits('4'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '5',
+                      onPressed: () => appendDigits('5'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '6',
+                      onPressed: () => appendDigits('6'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '−',
+                      isOperator: true,
+                      onPressed: () => appendOperator('-'),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    buildKeypadButton(
+                      context: context,
+                      label: '7',
+                      onPressed: () => appendDigits('7'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '8',
+                      onPressed: () => appendDigits('8'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '9',
+                      onPressed: () => appendDigits('9'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '+',
+                      isOperator: true,
+                      onPressed: () => appendOperator('+'),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    buildKeypadButton(
+                      context: context,
+                      label: '000',
+                      onPressed: () => appendDigits('000'),
+                    ),
+                    buildKeypadButton(
+                      context: context,
+                      label: '0',
+                      onPressed: () => appendDigits('0'),
+                    ),
+                    buildKeypadButton(context: context, label: '.', onPressed: appendDecimalPoint),
+                    buildKeypadButton(
+                      context: context,
+                      label: '=',
+                      isPrimary: true,
+                      onPressed: commitEvaluation,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        actions: [
-          TextButton(onPressed: cancelDialog, child: const Text('Cancel')),
-          FilledButton(onPressed: canApply ? applyResult : null, child: const Text('Apply')),
-        ],
       ),
     );
   }
